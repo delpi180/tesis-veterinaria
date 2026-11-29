@@ -371,6 +371,7 @@ async def startup():
     # create_all para evitar que la BD quede sin control de migraciones.
     _avisar_secretos_por_defecto()
     _seed_admin()
+    _reestablecer_password_admin()
 
     from routers.citas import poll_sse_events
     import asyncio
@@ -406,6 +407,59 @@ def _seed_admin():
                 "Cambia ambas contraseñas antes de usar el sistema con datos reales.",
                 settings.auth_usuario,
             )
+    finally:
+        db.close()
+
+
+def _reestablecer_password_admin():
+    """Devuelve el acceso a la administradora cuando se perdió su contraseña.
+
+    `_seed_admin` solo siembra cuando la tabla está vacía: una vez creada la
+    cuenta, cambiar AUTH_PASSWORD no cambia nada, porque lo que vale es el hash
+    guardado. Sin correo de recuperación, la única salida era editar la base de
+    datos a mano, y la base de producción no se alcanza desde fuera.
+
+    Con ADMIN_RESET_PASSWORD puesta en el entorno, este arranque le pone esa
+    contraseña a la cuenta administradora y la reactiva (si no existiera, la
+    crea). Queda avisado en los registros —sin la contraseña— y se insiste en
+    quitar la variable: mientras siga puesta, cada reinicio la vuelve a pisar.
+    """
+    nueva = (settings.admin_reset_password or "").strip()
+    if not nueva:
+        return
+
+    db = SessionLocal()
+    try:
+        u = db.query(models.Usuario).filter(
+            models.Usuario.usuario == settings.auth_usuario
+        ).first()
+        if u is None:
+            db.add(models.Usuario(
+                usuario=settings.auth_usuario,
+                nombre="Recepción (Administradora)",
+                password_hash=hash_password(nueva),
+                rol="recepcionista",
+                activo=True,
+            ))
+            accion = "creada"
+        else:
+            u.password_hash = hash_password(nueva)
+            u.rol = "recepcionista"
+            u.activo = True
+            accion = "restablecida"
+        db.commit()
+        logger.warning(
+            "ADMIN_RESET_PASSWORD: contraseña de '%s' %s. QUITA esa variable del "
+            "entorno ahora mismo: mientras siga puesta, cada reinicio volverá a "
+            "pisar la contraseña.",
+            settings.auth_usuario, accion,
+        )
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "ADMIN_RESET_PASSWORD estaba puesta pero no se pudo restablecer la "
+            "contraseña de la administradora."
+        )
     finally:
         db.close()
 
