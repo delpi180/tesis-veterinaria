@@ -39,6 +39,16 @@ class Settings(BaseSettings):
     auth_secret: str = "vet-los-pinos-secreto-dev"
     auth_token_horas: int = 12
 
+    # Recuperación de acceso. El sistema no tiene "olvidé mi contraseña": si
+    # nadie recuerda la clave de la administradora, la clínica queda afuera de
+    # su propio sistema (el hash no se puede revertir y no hay correo de
+    # recuperación). Poniendo esta variable en el entorno del despliegue, el
+    # siguiente arranque le asigna esa contraseña a la cuenta `auth_usuario` y
+    # la reactiva. Es la única puerta de atrás y es incómoda a propósito: exige
+    # acceso al panel de despliegue y hay que quitarla después, porque mientras
+    # siga puesta cada reinicio vuelve a pisar la contraseña.
+    admin_reset_password: Optional[str] = None
+
     # CORS: "*" en dev; en prod poner el dominio de Vercel (CSV) vía variable.
     cors_origins: str = "*"
 
