@@ -865,3 +865,43 @@ class CorridaEvaluacion(Base):
     latencia_media_ms = Column(Integer)
     costo_usd    = Column(Float)
     detalle      = Column(JSONB)                           # por caso: nombre, ok, fallos, ms
+
+
+class MedicionSistema(Base):
+    """Muestra periódica de las señales de infraestructura ("golden signals").
+
+    Cada fila resume una ventana de tiempo del proceso del backend: tráfico,
+    errores, latencia (percentiles) y saturación (CPU, memoria, hilos y pool de
+    conexiones). Se guarda en BD porque Railway reinicia el proceso en cada
+    despliegue y lo que está solo en memoria se pierde.
+    """
+    __tablename__ = "mediciones_sistema"
+
+    id          = Column(Integer, primary_key=True)
+    creado_en   = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    ventana_seg = Column(Integer)
+
+    # Tráfico
+    peticiones  = Column(Integer)
+    rps         = Column(Float)
+    # Errores
+    errores_5xx = Column(Integer)
+    errores_4xx = Column(Integer)
+    tasa_error  = Column(Float)          # 5xx / peticiones, 0-1
+    # Latencia de las peticiones de la ventana (ms)
+    lat_p50_ms  = Column(Float)
+    lat_p95_ms  = Column(Float)
+    lat_p99_ms  = Column(Float)
+    lat_max_ms  = Column(Float)
+    # Saturación
+    cpu_pct     = Column(Float)
+    mem_mb      = Column(Float)
+    mem_pct     = Column(Float)
+    hilos       = Column(Integer)
+    pool_en_uso = Column(Integer)        # conexiones de BD prestadas
+    pool_total  = Column(Integer)
+    en_vuelo_max = Column(Integer)       # peticiones simultáneas máximas
+
+    # Detalle por endpoint de los que importan a la tesis
+    rutas       = Column(JSONB)
+    build       = Column(String(20))
