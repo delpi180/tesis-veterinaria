@@ -185,3 +185,27 @@ def test_respaldo_de_cita_por_plazo_explicito():
         d = {"proxima_cita": None}
         H._asegurar_fechas(d, texto, hoy)
         assert d["proxima_cita"] is None, texto
+
+
+# ── Rescate de lo dictado que ningún campo recogió ───────────────────────────
+
+def test_rescate_agrega_a_detalle_lo_que_no_tiene_campo():
+    datos = {"motivo_consulta": "se rasca las orejas", "detalle": None, "examen_particular": {}}
+    texto = "Se rasca las orejas. Cerumen oscuro y ácaros en la otoscopia."
+    r = H._rescatar_sin_ubicar(datos, texto)
+    assert any("cerumen" in f.lower() for f in r)
+    assert "cerumen oscuro" in datos["detalle"].lower()
+    assert datos["detalle"].startswith("Dictado sin ubicar")
+
+
+def test_rescate_no_duplica_lo_que_ya_esta_en_su_campo():
+    datos = {"motivo_consulta": "vómitos", "mucosas": "rosadas", "hidratacion": "leve_5",
+             "temperatura_c": 38.6, "detalle": None, "examen_particular": {"digestivo": "abdomen blando"}}
+    texto = "Vómitos. Mucosas rosadas, deshidratación leve, T 38,6, abdomen blando."
+    assert H._rescatar_sin_ubicar(datos, texto) == []
+    assert datos["detalle"] is None
+
+
+def test_rescate_ignora_razas_y_rotulos():
+    datos = {"motivo_consulta": "primera vacunación", "detalle": None}
+    assert H._rescatar_sin_ubicar(datos, "Canino, Labrador, 2 meses. Hallazgos: primera vacunación.") == []
