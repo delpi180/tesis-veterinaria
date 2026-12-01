@@ -243,6 +243,29 @@ NO PIERDAS LO DICTADO — dónde va cada cosa:
   resumas ni las descartes porque no tengan dosis.
 - "diagnostico_*": el nombre de la enfermedad con sus siglas y grados tal cual
   ("grado III", "Estadio C", "(DAPP)"). No los acortes.
+- HALLAZGOS DEL EXAMEN FÍSICO → "examen_particular", un sistema por hallazgo,
+  copiando la frase dictada (sin resumir). Si un mismo sistema tiene varios
+  hallazgos, júntalos con coma:
+    tegumentario: piel, pelo, prurito, alopecia, descamación, eritema, heridas,
+                  garrapatas/pulgas, masas cutáneas, nudos del pelaje
+    cardiovascular: soplo, arritmia, pulso, frecuencia cardiaca alterada
+    respiratorio: tos, estornudos, secreción nasal, disnea, jadeo, auscultación
+    digestivo: abdomen, vómitos, diarrea, heces, tenesmo, dientes/encías/sarro/
+               gingivitis/halitosis, sacos anales, palpación abdominal
+    urinario: orina, hematuria, vejiga, riñones, obstrucción urinaria
+    reproductor: útero, testículos, mamas, secreción vaginal, celo, gestación
+    nervioso: convulsiones, desorientación, ataxia, parálisis, reflejos
+    musculoesqueletico: cojera, dolor articular, cadera, fractura, atrofia muscular
+    linfatico: ganglios/linfonodos aumentados
+    sentidos: ojos (blefaroespasmo, fluoresceína, secreción ocular) y oídos
+              (cerumen, otoscopia, ácaros, secreción ótica)
+    endocrino: tiroides, nódulo tiroideo, T4, polidipsia/poliuria endocrina
+  Los "negativos pertinentes" también se anotan ("sin secreciones" → en el
+  sistema que corresponde, "sin estornudos" → respiratorio; "ojos y nariz
+  limpios" → sentidos y respiratorio).
+- Resultados de laboratorio o estudios hechos en la consulta (creatinina, T4,
+  citología, test rápido, ecografía, leucocitosis) → "detalle" (anamnesis) si no
+  son un examen solicitado a futuro. Los solicitados a futuro → "examenes_solicitados".
 - Nunca dejes fuera un término clínico dictado (diagnóstico, sigla, fármaco,
   procedimiento, hallazgo). Si no sabes en qué campo va, ponlo en "detalle" o en
   "indicaciones" en vez de omitirlo.
@@ -491,6 +514,34 @@ def _validar_rangos(datos: dict) -> dict:
     return alertas
 
 
+# ── Rescate: ninguna frase dictada se queda sin lugar ────────────────────────
+#
+# Aun con las reglas del prompt, el modelo a veces deja un hallazgo sin campo
+# (cerumen y ácaros en la otoscopia, hematuria, un nódulo tiroideo). Antes eso
+# solo producía un aviso ("La IA no ubicó: …") que el doctor tenía que atender
+# con un clic. Ahora lo dictado que no quedó escrito en NINGÚN campo se agrega a
+# "detalle" (anamnesis), con su frase completa y marcado, para que no se pierda
+# y se pueda mover a su casilla.
+_DIVISOR_DE_FRASES = re.compile(r"[.;:\n]|,(?=\s)")
+
+
+def _rescatar_sin_ubicar(datos: dict, texto: str) -> list[str]:
+    """Agrega a `detalle` las frases con palabras clínicas sin ubicar. Devuelve las frases."""
+    rescatadas: list[str] = []
+    for frase in _DIVISOR_DE_FRASES.split(texto or ""):
+        frase = frase.strip()
+        if len(frase) < 4:
+            continue
+        if terminos_sin_ubicar(frase, datos, maximo=1, solo_volki=True):
+            if frase not in rescatadas:
+                rescatadas.append(frase)
+    if rescatadas:
+        previo = (datos.get("detalle") or "").strip()
+        nota = "Dictado sin ubicar: " + "; ".join(rescatadas)
+        datos["detalle"] = f"{previo}\n{nota}" if previo else nota
+    return rescatadas
+
+
 # ── Guardia: valores clínicos que el dictado no respalda ─────────────────────
 #
 # El prompt ya pide no inventarlos, pero un modelo de lenguaje sigue rellenando
@@ -556,7 +607,60 @@ sigue siguiente siguientes tipo forma manera caso casos parte partes
 recomienda recomiendo recomendó indico indicó indicamos indicar sugiere sugiero
 indica indican indicado indicada indicados receta recetó receto recetan aplica aplicar aplicó
 usar usa usan usó dar dan dio mantener mantiene continuar continúa continua seguir
+hallazgos hallazgo presuntivo control controles rutina general observacion
+domestico domestica mestizo mestiza criollo criolla labrador retriever golden cocker spaniel poodle caniche
+pastor aleman belga beagle yorkshire terrier schnauzer bulldog frances ingles rottweiler angora siames persa
+maine coon chihuahua pug husky siberiano boxer dachshund salchicha pitbull shih tzu maltes pomerania doberman
+dalmata collie west highland white bengali ragdoll sphynx british shorthair longhair jack russell border
+danes bernardo akita samoyedo bichon frise basset hound pekines lhasa apso gran
 """.split())
+
+
+# Los campos de opción cerrada guardan un código ("leve_5", "deprimido"), no las
+# palabras que dijo el veterinario ("deshidratación leve", "letárgico"). Sin esto,
+# el control de lo dictado cree que esas palabras se perdieron aunque sí quedaron.
+_SINONIMOS_DE_CERRADOS = {
+    "hidratacion": {
+        "normal": "hidratado hidratacion normal",
+        "leve_5": "deshidratacion deshidratado hidratacion leve",
+        "moderada_7": "deshidratacion deshidratado hidratacion moderada",
+        "grave_10": "deshidratacion deshidratado hidratacion grave severa",
+        "shock_12": "shock colapsado deshidratacion",
+    },
+    "estado_sensorio": {
+        "alerta": "alerta alerta activo activa reactivo reactiva vivaz normal",
+        "deprimido": "deprimido decaido letargico letargica apatico apatica abatido",
+        "estuporoso": "estuporoso obnubilado",
+        "comatoso": "comatoso inconsciente",
+    },
+    "tllc": {"normal": "tllc llenado capilar normal", "aumentado": "tllc llenado capilar lento prolongado"},
+    "pulso": {"fuerte": "pulso fuerte lleno", "debil": "pulso debil", "filiforme": "pulso filiforme", "ausente": "pulso ausente"},
+    "pronostico": {"favorable": "pronostico favorable bueno", "reservado": "pronostico reservado",
+                   "desfavorable": "pronostico desfavorable malo", "grave": "pronostico grave critico"},
+    "tipo_consulta": {"vacunacion": "vacunacion vacuna", "urgencia": "urgencia emergencia", "control": "control",
+                      "primera_vez": "primera vez"},
+}
+
+
+_NOMBRES_DE_CASILLA = {
+    "mucosas": "mucosas mucosa", "temperatura_c": "temperatura", "peso_kg": "peso",
+    "condicion_corporal": "condicion corporal", "frecuencia_cardiaca": "frecuencia cardiaca",
+    "frecuencia_respiratoria": "frecuencia respiratoria", "pulso": "pulso", "tllc": "tllc",
+}
+
+
+def _palabras_de_los_cerrados(datos: dict) -> str:
+    if not isinstance(datos, dict):
+        return ""
+    extra = []
+    for campo, tabla in _SINONIMOS_DE_CERRADOS.items():
+        extra.append(tabla.get(datos.get(campo) or "", ""))
+    # El nombre del campo también cuenta como ubicado: "mucosas rosadas" quedó
+    # en mucosas = "rosadas", y la palabra "mucosas" es el nombre de la casilla.
+    for campo, palabras in _NOMBRES_DE_CASILLA.items():
+        if datos.get(campo) not in (None, ""):
+            extra.append(palabras)
+    return " ".join(extra)
 
 
 def _quitar_tildes(t: str) -> str:
@@ -597,7 +701,7 @@ def terminos_sin_ubicar(texto: str, datos: dict, maximo: int = 12, solo_volki: b
     campos siguen contando; solo se ignoran los datos internos (`dicho`, `en_catalogo`).
     """
     ignorar = _CLAVES_OCULTAS_EN_VOLKI if solo_volki else frozenset()
-    escrito = _quitar_tildes(_textos_del_resultado(datos, ignorar))
+    escrito = _quitar_tildes(_textos_del_resultado(datos, ignorar) + " " + _palabras_de_los_cerrados(datos))
     raices_escritas = {w[:5] for w in re.findall(r"[a-z0-9]+", escrito)}
 
     vistos: set[str] = set()
@@ -725,6 +829,12 @@ def extraer_historia(texto: str, db=None, solo_volki: bool = False,
     _corregir_dosis_por_edad(parsed, texto, today)
     _asegurar_fechas(parsed, texto, today)
     parsed = _limpiar_vacios(parsed)
+
+    # Lo dictado que ningún campo recogió va a "detalle" para que no se pierda.
+    # Se hace al final del post-procesado: compara contra el resultado ya limpio.
+    rescatadas = _rescatar_sin_ubicar(parsed, texto)
+    if rescatadas:
+        print(f"[GPT] Frases sin campo, rescatadas en detalle: {len(rescatadas)}")
 
     # Marcar los tratamientos que no coinciden con nada del inventario. Se
     # comprueba acá y no se le pregunta al modelo: si se equivocó al reconocer
