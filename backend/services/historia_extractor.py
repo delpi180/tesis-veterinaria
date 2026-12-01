@@ -739,6 +739,8 @@ _NOMBRES_DE_CASILLA = {
     "mucosas": "mucosas mucosa", "temperatura_c": "temperatura", "peso_kg": "peso",
     "condicion_corporal": "condicion corporal", "frecuencia_cardiaca": "frecuencia cardiaca",
     "frecuencia_respiratoria": "frecuencia respiratoria", "pulso": "pulso", "tllc": "tllc",
+    # "el próximo control será aquí dentro de siete días" ya quedó en la próxima cita
+    "proxima_cita": "proximo control cita revision seguimiento volver ver nuevo plazo aqui dentro",
 }
 
 

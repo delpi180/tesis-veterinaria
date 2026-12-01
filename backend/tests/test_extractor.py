@@ -273,3 +273,10 @@ def test_extraer_agrega_lo_que_el_modelo_dice_que_no_ubico(monkeypatch):
         r = H.extraer_historia("control de hipertiroidismo, T4 total dentro del rango, sin vómitos")
     assert "T4 total dentro del rango" in r["datos"]["detalle"]
     assert "_no_ubicado" not in r["datos"]            # no se filtra la clave interna al resultado
+
+
+def test_la_frase_del_control_no_se_rescata_si_ya_hay_proxima_cita():
+    datos = {"motivo_consulta": "otitis", "proxima_cita": "2026-12-08", "detalle": None}
+    texto = "otitis externa derecha, el próximo control será aquí dentro de siete días"
+    H._rescatar_sin_ubicar(datos, texto)
+    assert "proximo control" not in (datos["detalle"] or "").lower() and "próximo control" not in (datos["detalle"] or "").lower()
