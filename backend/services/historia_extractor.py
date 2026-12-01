@@ -70,12 +70,14 @@ def _resolve_date(expr: str, today: date) -> str:
     # "mañana"
     if lo in ("mañana", "manana"):
         return (today + timedelta(days=1)).isoformat()
+    if lo in ("hoy", "ahora"):
+        return today.isoformat()
     # "en N días/semanas/meses/años"
     m = _DATE_PAT.search(lo)
     if m:
         num_tok, unit = m.group(1), m.group(2)
         n = int(num_tok) if num_tok.isdigit() else _NUMS_ES.get(num_tok)
-        if n:
+        if n is not None:
             if "d" in unit[0]:               return (today + timedelta(days=n)).isoformat()
             if "s" in unit[0]:               return (today + timedelta(weeks=n)).isoformat()
             if unit.startswith("m"):         return _add_months(today, n).isoformat()
@@ -92,6 +94,90 @@ def _patch_dates(datos: dict, today: date) -> dict:
         if item.get("proxima_dosis"):
             item["proxima_dosis"] = _resolve_date(item["proxima_dosis"], today)
     return datos
+
+
+# ── Dosis que dependen de la edad ("a las 16 semanas", "al año de edad") ─────
+#
+# Restar edades es aritmética de calendario, que un modelo de lenguaje hace mal
+# (una 3.ª dosis "a las 16 semanas" a un cachorro de 3 meses llegó a quedar en
+# marzo). Si el dictado trae la edad y la edad objetivo, se calcula acá y se
+# corrige el plazo SOLO cuando el modelo se equivocó por más de una semana: un
+# plazo cercano se respeta, porque "3 meses" ya es una edad aproximada.
+_EDAD_ACTUAL = re.compile(r"\b(\d+)\s*(meses|mes|semanas|semana|años|año|anos|ano)\b")
+_EDAD_OBJETIVO = re.compile(r"\ba\s+las\s+(\d+)\s+semanas\b|\bal\s+a[ñn]o\s+de\s+edad\b")
+
+
+def _dias_de(n: int, unidad: str) -> float:
+    if unidad.startswith("mes"):
+        return n * 30.4
+    if unidad.startswith("sem"):
+        return n * 7
+    return n * 365
+
+
+def _dosis_por_edad(texto: str, today: date) -> date | None:
+    # Sin quitar tildes ni la ñ: los patrones ya las contemplan.
+    t = (texto or "").lower()
+    objetivo = _EDAD_OBJETIVO.search(t)
+    if not objetivo:
+        return None
+    dias_objetivo = int(objetivo.group(1)) * 7 if objetivo.group(1) else 365
+    # La edad actual es lo primero con unidad de tiempo ANTES del plazo objetivo
+    # ("Felino, 3 meses, Macho… a las 16 semanas").
+    ed = _EDAD_ACTUAL.search(t[:objetivo.start()])
+    if not ed:
+        return None
+    faltan = round(dias_objetivo - _dias_de(int(ed.group(1)), ed.group(2)))
+    return today + timedelta(days=faltan) if faltan > 0 else None
+
+
+def _corregir_dosis_por_edad(datos: dict, texto: str, today: date) -> None:
+    esperada = _dosis_por_edad(texto, today)
+    if not esperada:
+        return
+    for item in datos.get("vacunas_items") or []:
+        dada = item.get("proxima_dosis")
+        try:
+            d = date.fromisoformat(dada[:10]) if dada else None
+        except ValueError:
+            d = None
+        if d is None or abs((d - esperada).days) > 7:
+            item["proxima_dosis"] = esperada.isoformat()
+
+
+# ── Próxima cita: que sea una fecha, y que no dependa de la suerte ───────────
+#
+# Dos fallas vistas al probar 60 casos: el modelo a veces escribe texto en vez de
+# fecha ("alta", "hospitalización 24 horas") y, con el mismo dictado, unas veces
+# saca la fecha de "repetir en 3 meses" y otras la deja vacía. Una cita que no se
+# agenda es un paciente que no vuelve, así que se asegura en código.
+_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}")
+_PLAZO_DE_CONTROL = re.compile(
+    r"(?:control|repetir|repetici[oó]n|retiro\s+de\s+puntos|revisi[oó]n|cirug[ií]a|seguimiento|"
+    r"ecograf[ií]a|radiograf[ií]a|perfil|hemograma|cultivo|t4)\b[^.;\n]*?"
+    r"\b(?:en|dentro\s+de)\s+(\d+)\s+(d[ií]as?|semanas?|meses|mes)\b",
+    re.IGNORECASE,
+)
+
+
+def _cita_por_plazo(texto: str, today: date) -> str | None:
+    """El plazo explícito MÁS CERCANO de control/repetición/retiro de puntos."""
+    fechas = []
+    for m in _PLAZO_DE_CONTROL.finditer(texto or ""):
+        r = _resolve_date(f"en {m.group(1)} {m.group(2)}", today)
+        if _ISO.match(r):
+            fechas.append(r)
+    return min(fechas) if fechas else None
+
+
+def _asegurar_fechas(datos: dict, texto: str, today: date) -> None:
+    for item in datos.get("vacunas_items") or []:
+        if item.get("proxima_dosis") and not _ISO.match(str(item["proxima_dosis"])):
+            item["proxima_dosis"] = None
+    cita = datos.get("proxima_cita")
+    if cita and not _ISO.match(str(cita)):
+        cita = None                      # texto suelto ("alta"): no es una fecha
+    datos["proxima_cita"] = cita or _cita_por_plazo(texto, today)
 
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -207,24 +293,50 @@ REGLA DE INFERENCIA: cuando el vet menciona una condición sin precisar grado
 indicado) y márcalo como INFERIDO. Cuando da pistas ("un poco", "muy", "severo"),
 úsalas y marca EXPLÍCITO.
 
+NO INVENTES VALORES CLÍNICOS — es lo más importante de esta tarea:
+- "pronostico", "hidratacion", "estado_sensorio", "condicion_corporal",
+  "mucosas", "tllc", "pulso", "frecuencia_cardiaca" y "frecuencia_respiratoria"
+  se completan SOLO si el veterinario habló de ese dato. Si no lo nombró, null.
+- Que el paciente esté "sano", "estable" o "apto para vacunar" NO es un
+  pronóstico, ni un estado de hidratación, ni un estado de sensorio. No rellenes
+  "favorable", "normal" ni "alerta" por defecto.
+- Otros signos NO sirven para deducir estos campos: "jadeo" o "colapso" no son
+  deshidratación; "T 41 °C" no es un sensorio. Un hueco se completa a mano; un
+  dato inventado queda en el expediente como si lo hubiera dicho el doctor.
+- Si copias "condicion_corporal" desde "CC 5/9" o "condición corporal 5 de 9",
+  es el número 5.
+
 MANEJO DE FECHAS — OBLIGATORIO:
 HOY ES: {fecha_hoy}
 
-DEBES calcular y escribir la fecha exacta en formato AAAA-MM-DD.
-NO repitas la expresión original; siempre devuelve la fecha calculada.
+El sistema calcula la fecha exacta por ti: NO hagas aritmética de calendario.
+En "proxima_cita" y "proxima_dosis" escribe UNA de estas dos formas:
+  (a) una fecha calendario que el veterinario dijo explícitamente ("el 20 de
+      junio") → AAAA-MM-DD en el año en curso;
+  (b) un plazo EXACTO con este formato: "hoy", "mañana", "en N días",
+      "en N semanas", "en N meses" o "en N años" (N en cifras).
+Conversión de plazos al formato (b):
+  "48 horas" → "en 2 días" · "72 horas" → "en 3 días" · "12 horas" (menos de un
+  día) → "hoy" · "una semana" → "en 1 semanas" · "4 semanas" → "en 4 semanas" ·
+  "30 días" → "en 30 días" · "un mes" → "en 1 meses" · "12 meses" / "al año" →
+  "en 12 meses". Conserva la unidad que dijo el veterinario; no conviertas
+  semanas a meses ni meses a días.
+  "el próximo lunes" (o martes…) → la fecha de ese día de la semana, la próxima vez que
+  ocurra desde hoy ({dia_semana} es hoy), en AAAA-MM-DD.
 
-Reglas de cálculo (sobre la fecha de hoy indicada arriba):
-  "mañana"                       → hoy + 1 día
-  "en N días" / "dentro de N días" → hoy + N días
-  "en una semana" / "en 7 días"  → hoy + 7 días
-  "en dos semanas" / "en 15 días"→ hoy + 14/15 días
-  "en un mes"                    → hoy + 1 mes (mismo día del mes siguiente)
-  "en dos meses"                 → hoy + 2 meses
-  "en un año"                    → hoy + 12 meses
-  "el próximo lunes" (o martes…) → el siguiente {dia_semana} desde hoy
-  "el 20 de junio"               → fecha exacta mencionada en el año en curso
+QUÉ ES "proxima_cita" — cualquier regreso o seguimiento con plazo:
+  control o revisión ("control en 7 días"), retiro de puntos ("retiro de puntos
+  en 10 días"), repetir una dosis o una desparasitación ("repetir en 2 semanas"),
+  estudios de seguimiento ("T4 en 3 semanas", "perfil renal en 3 meses"), cirugía programada ("cirugía en 1 semana") y
+  controles periódicos ("medir la masa cada 3 meses" → la primera: "en 3 meses").
+  Si hay varios plazos, usa el MÁS CERCANO. "Hospitalización 24 horas" no es una
+  cita. Las dosis de un esquema de vacunación van en "proxima_dosis", no acá.
 
-Aplica estas reglas a: proxima_cita y proxima_dosis (dentro de vacunas_items).
+"proxima_dosis" de vacunas — cuando el plazo depende de la EDAD del animal:
+  "a las 16 semanas" o "al año de edad" se cuentan desde el NACIMIENTO, no desde
+  hoy. Escribe el plazo que falta lo mejor que puedas (el sistema lo recalcula
+  con la edad dictada). Si no se dijo la edad actual, pon null.
+
 Si no se menciona fecha o plazo → null.
 
 ESQUEMA JSON (todas las claves; null si no se menciona):
@@ -377,6 +489,43 @@ def _validar_rangos(datos: dict) -> dict:
         if n < lo or n > hi:
             alertas[campo] = f"Valor fuera de rango ({n} {unidad}). Esperado {lo}–{hi} {unidad}. Verificar."
     return alertas
+
+
+# ── Guardia: valores clínicos que el dictado no respalda ─────────────────────
+#
+# El prompt ya pide no inventarlos, pero un modelo de lenguaje sigue rellenando
+# "pronóstico: favorable" en consultas donde nadie habló de pronóstico, y como
+# queda marcado como dicho por el doctor, nadie lo revisa. Esta guardia no
+# depende de la IA: si el dictado no contiene NINGUNA palabra que respalde el
+# campo, el campo se vacía. Es preferible un hueco que se llena a mano a un dato
+# clínico que el doctor nunca dijo.
+#
+# Contrapartida: si la transcripción de voz se comió la palabra clave ("mucosas"
+# oído como "mucho sas"), se pierde también un dato que sí se dijo. Los vaciados
+# se registran en el log para poder contarlos.
+_RESPALDO_CLINICO = {
+    "pronostico":              r"pronostic|reservad|desfavorable|grave|critic",
+    "hidratacion":             r"hidrat|pliegue|enoftalm|ojos hundid|shock",
+    "estado_sensorio":         r"alert|activ|deprim|letarg|apati|decaid|estupor|coma\b|comatos|"
+                               r"inconscien|obnubil|desorient|sensorio|reactiv|somnolien|abatid|vivaz",
+    "condicion_corporal":      r"\bcc\b|condicion|obes|sobrepeso|delgad|caquec|flac[oa]|/ ?9\b",
+    "mucosas":                 r"mucos|encia",
+    "tllc":                    r"tllc|llenado|capilar",
+    "pulso":                   r"pulso|femoral",
+    "frecuencia_cardiaca":     r"cardiac|\bfc\b|lpm|latido|pulsacion|taquicard|bradicard",
+    "frecuencia_respiratoria": r"respirator|\bfr\b|rpm|respiracion|jadeo|taquipne",
+}
+
+
+def _quitar_sin_respaldo(datos: dict, texto: str) -> list[str]:
+    """Vacía los campos clínicos que el dictado no menciona. Devuelve cuáles."""
+    t = _quitar_tildes(texto)
+    quitados = []
+    for campo, patron in _RESPALDO_CLINICO.items():
+        if datos.get(campo) not in (None, "") and not re.search(patron, t):
+            datos[campo] = None
+            quitados.append(campo)
+    return quitados
 
 
 # ── Red de seguridad: lo dictado que no quedó en ningún campo ────────────────
@@ -558,6 +707,12 @@ def extraer_historia(texto: str, db=None, solo_volki: bool = False,
         latencia_ms=latencia_ms,
     )
 
+    # Campos clínicos que el dictado no respalda: se vacían ANTES de filtrar las
+    # inferencias, para que tampoco quede una marca colgando de un campo nulo.
+    quitados = _quitar_sin_respaldo(parsed, texto)
+    if quitados:
+        print(f"[GPT] Campos sin respaldo en el dictado, vaciados: {quitados}")
+
     # _inferencias: conservar solo las de campos realmente completados
     raw_inf = parsed.pop("_inferencias", {}) or {}
     inferencias = {
@@ -567,6 +722,8 @@ def extraer_historia(texto: str, db=None, solo_volki: bool = False,
 
     # Post-procesado: resolver expresiones de fecha relativas que el LLM no calculó.
     parsed = _patch_dates(parsed, today)
+    _corregir_dosis_por_edad(parsed, texto, today)
+    _asegurar_fechas(parsed, texto, today)
     parsed = _limpiar_vacios(parsed)
 
     # Marcar los tratamientos que no coinciden con nada del inventario. Se
