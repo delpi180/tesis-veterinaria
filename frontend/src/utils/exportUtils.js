@@ -9,8 +9,10 @@ import { clinicaActual } from '../services/clinica'
  * @param {string[]} columnas - Headers de la tabla
  * @param {any[][]} filas - Filas de datos
  * @param {string} [orientacion='portrait'] - 'portrait' o 'landscape'
+ * @param {{lineas?: string[], columnStyles?: object, altoFila?: number}} [opciones] - líneas de resumen
+ *        bajo el título, anchos de columna de autoTable y alto mínimo de fila (para anotar a mano)
  */
-export function exportarPDF(titulo, columnas, filas, orientacion = 'portrait') {
+export function exportarPDF(titulo, columnas, filas, orientacion = 'portrait', opciones = {}) {
   const doc = new jsPDF(orientacion, 'mm', 'a4');
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -26,12 +28,20 @@ export function exportarPDF(titulo, columnas, filas, orientacion = 'portrait') {
   doc.setFontSize(8);
   doc.text(`Generado: ${new Date().toLocaleString('es-PE')}`, pageWidth / 2, 27, { align: 'center' });
 
+  // Resumen opcional (n, medias…) entre el título y la tabla
+  const lineas = opciones.lineas ?? []
+  doc.setFontSize(9);
+  doc.setTextColor(60, 60, 60);
+  lineas.forEach((l, i) => doc.text(l, 10, 34 + i * 5));
+  const inicioTabla = lineas.length ? 34 + lineas.length * 5 + 1 : 32;
+
   // Table
   doc.autoTable({
     head: [columnas],
     body: filas,
-    startY: 32,
-    styles: { fontSize: 8, cellPadding: 3 },
+    startY: inicioTabla,
+    columnStyles: opciones.columnStyles,
+    styles: { fontSize: 8, cellPadding: 3, minCellHeight: opciones.altoFila ?? 0, valign: 'middle' },
     headStyles: {
       fillColor: PDF_MARCA,
       textColor: 255,
@@ -81,6 +91,9 @@ export function exportarCSV(titulo, columnas, filas) {
 export async function exportarXLSX(titulo, columnas, filas) {
   const { default: escribirExcel } = await import('write-excel-file/browser');
   const cabecera = columnas.map(c => ({ value: c, fontWeight: 'bold' }));
-  const cuerpo = filas.map(fila => fila.map(celda => ({ value: celda == null ? '' : String(celda) })));
+  // Los números van como número: si no, Excel no los puede promediar ni graficar.
+  const cuerpo = filas.map(fila => fila.map(celda => ({
+    value: celda == null ? '' : (typeof celda === 'number' && Number.isFinite(celda) ? celda : String(celda)),
+  })));
   await escribirExcel([cabecera, ...cuerpo]).toFile(`${titulo.replace(/\s+/g, '_').toLowerCase()}.xlsx`);
 }

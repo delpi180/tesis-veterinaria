@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Col, Flex, Row, Tabs, Typography } from 'antd'
-import { BarChartOutlined, ClockCircleOutlined, DashboardOutlined, DollarOutlined, FormOutlined, RobotOutlined } from '@ant-design/icons'
+import { BarChartOutlined, ClockCircleOutlined, AudioOutlined, DashboardOutlined, DollarOutlined, EditOutlined, ExperimentOutlined, FormOutlined, RobotOutlined } from '@ant-design/icons'
 import Encuestas from '../components/mediciones/Encuestas'
 import Resultados from '../components/mediciones/Resultados'
 import TiemposPanel from '../components/mediciones/TiemposPanel'
@@ -10,13 +10,16 @@ import WerPanel from '../components/mediciones/WerPanel'
 import BancoCasosPanel from '../components/mediciones/BancoCasosPanel'
 import GastoPanel from '../components/mediciones/GastoPanel'
 import SistemaPanel from '../components/mediciones/SistemaPanel'
+import TiemposMetodoPanel from '../components/mediciones/TiemposMetodoPanel'
 import { MEDIDAS } from '@src/core/medidas'
 
 const { Title, Text } = Typography
 
 /** Mediciones de la tesis: encuestas SUS/TAM, tiempos por etapa, calidad de la voz (WER), exactitud de la IA y gasto. */
 export default function Mediciones() {
-  const [tab, setTab] = useState('encuestas')
+  // Lo que se exporta para la tesis va primero y solo; todo lo demás queda en «Arquitectura».
+  const [tab, setTab] = useState('ia')
+  const [tabArq, setTabArq] = useState('encuestas')
   const hoyTexto = new Date().toLocaleDateString('es-PE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   const hoy = hoyTexto.charAt(0).toUpperCase() + hoyTexto.slice(1)
 
@@ -30,28 +33,37 @@ export default function Mediciones() {
       </Row>
 
       <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={[
-        { key: 'encuestas', label: 'Responder encuestas', icon: <FormOutlined />, children: <Encuestas /> },
-        { key: 'resultados', label: 'Resultados', icon: <BarChartOutlined />, children: <Resultados /> },
+        { key: 'ia', label: 'Con IA (voz)', icon: <AudioOutlined />, children: <TiemposMetodoPanel metodo="ia" /> },
+        { key: 'manual', label: 'Manual', icon: <EditOutlined />, children: <TiemposMetodoPanel metodo="manual" /> },
         {
-          key: 'pipeline', label: 'Métricas IA', icon: <RobotOutlined />,
+          key: 'arquitectura', label: 'Arquitectura y otras pruebas', icon: <ExperimentOutlined />,
           children: (
-            <Flex vertical gap={16}>
-              <div>
-                <Text strong><ClockCircleOutlined /> Tiempo de registro — Manual vs. IA</Text><br />
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  Eficiencia documental: cuánto se tarda en llenar una historia con cada método (medido automáticamente).
-                </Text>
-              </div>
-              <TiemposPanel />
-              <WerPanel />
-              <BancoCasosPanel />
-              <ComparativaIA />
-              <ExactitudPanel />
-            </Flex>
+            <Tabs activeKey={tabArq} onChange={setTabArq} destroyOnHidden items={[
+              { key: 'encuestas', label: 'Responder encuestas', icon: <FormOutlined />, children: <Encuestas /> },
+              { key: 'resultados', label: 'Resultados', icon: <BarChartOutlined />, children: <Resultados /> },
+              {
+                key: 'pipeline', label: 'Métricas IA', icon: <RobotOutlined />,
+                children: (
+                  <Flex vertical gap={16}>
+                    <div>
+                      <Text strong><ClockCircleOutlined /> Tiempo de registro — Manual vs. IA</Text><br />
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        Eficiencia documental: cuánto se tarda en llenar una historia con cada método (medido automáticamente).
+                      </Text>
+                    </div>
+                    <TiemposPanel />
+                    <WerPanel />
+                    <BancoCasosPanel />
+                    <ComparativaIA />
+                    <ExactitudPanel />
+                  </Flex>
+                ),
+              },
+              { key: 'gasto', label: 'Gasto de IA', icon: <DollarOutlined />, children: <GastoPanel /> },
+              { key: 'sistema', label: 'Infraestructura', icon: <DashboardOutlined />, children: <SistemaPanel /> },
+            ]} />
           ),
         },
-        { key: 'gasto', label: 'Gasto de IA', icon: <DollarOutlined />, children: <GastoPanel /> },
-        { key: 'sistema', label: 'Infraestructura', icon: <DashboardOutlined />, children: <SistemaPanel /> },
       ]} />
     </div>
   )

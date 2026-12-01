@@ -20,6 +20,8 @@ import type { FichaPaciente, FichaResponsable, TurnoPaciente } from '../componen
 import type { ProductoInventario } from '../components/consulta/TablaProductos'
 import TarjetaConsulta from '../components/consulta/TarjetaConsulta'
 import EleccionModo from '../components/consulta/EleccionModo'
+import SelectorCaso from '../components/consulta/SelectorCaso'
+import { MODULOS_TESIS } from '@src/core/tesis'
 import Cronometro from '../components/consulta/Cronometro'
 import type { Resaltado } from '../components/consulta/campos'
 import type { MedicamentoInventario } from '../components/consulta/ListaTratamientos'
@@ -112,6 +114,8 @@ export default function HistoriasClinicas() {
   const [transcripcionIA, setTranscripcionIA] = useState('')
   // Cuánto tardó cada etapa de la IA en la última pasada (para la medición de latencia)
   const [etapasIA, setEtapasIA] = useState<EtapasIA | null>(null)
+  // Caso de prueba que se está midiendo (V01…). Vacío en una consulta real.
+  const [casoCodigo, setCasoCodigo] = useState<string | null>(null)
   const [datosIA, setDatosIA] = useState<DatosIA | null>(null)
   // Palabras del dictado que la IA no puso en ningún campo: se muestran para no perderlas en silencio
   const [sinUbicar, setSinUbicar] = useState<string[]>([])
@@ -263,6 +267,7 @@ export default function HistoriasClinicas() {
     // La siguiente consulta vuelve a la elección y su cronómetro parte de cero
     setModo(null)
     setInicioMs(null)
+    setCasoCodigo(null)
   }
 
   // «Cancelar» al pie del formulario: si hay algo escrito, se confirma antes de vaciar
@@ -414,7 +419,7 @@ export default function HistoriasClinicas() {
     setGuardando(true); setErrForm(null)
     try {
       // Consulta nueva: campos de Volki + tiempo y método elegidos. Corregir: todo, sin medir.
-      const payload = armarPayloadConsulta(form, { editando: !reducido, modo, inicioMs, etapasIA })
+      const payload = armarPayloadConsulta(form, { editando: !reducido, modo, inicioMs, etapasIA, casoCodigo: MODULOS_TESIS ? casoCodigo : null })
       if (llenaRecepcion) payload.veterinario_id = Number(vetId)
       // Auditoría IA
       if (transcripcionIA) payload.transcripcion = transcripcionIA
@@ -424,8 +429,15 @@ export default function HistoriasClinicas() {
         const r = await api.put(`/api/pacientes/${id}/historias/${editandoId}`, payload)
         setHistorias(p => ordenarHistorias(p.map(h => h.id === editandoId ? r : h)))
       } else {
+        const inicioGuardado = performance.now()
         const r = await api.post(`/api/pacientes/${id}/historias/`, payload)
         setHistorias(p => ordenarHistorias([r, ...p]))
+        // Cuánto tardó el sistema en guardar: solo se sabe cuando la respuesta ya volvió,
+        // así que se manda aparte. Si falla no importa: la consulta ya quedó guardada.
+        if (MODULOS_TESIS && modo && r?.id) {
+          const guardadoS = (performance.now() - inicioGuardado) / 1000
+          api.post(`/api/mediciones/historias/${r.id}/guardado`, { guardado_s: guardadoS }).catch(() => {})
+        }
         // Si se vino de "Atender" un turno, márcalo como atendido
         if (navState?.citaId) {
           try {
@@ -634,6 +646,8 @@ export default function HistoriasClinicas() {
                     }
                   />
                 )}
+
+                {MODULOS_TESIS && reducido && <SelectorCaso value={casoCodigo} onChange={setCasoCodigo} />}
 
                 {reducido && modo === null && <EleccionModo onElegir={elegirModo} />}
 

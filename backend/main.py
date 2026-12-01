@@ -18,7 +18,7 @@ from routers import (
     evaluadores, sus, tam, encuestas, productos, servicios, ventas,
     busqueda, inventario, asistencia, mi_panel, actividad, configuracion, errores,
     respaldo, catalogos, tratamientos, etiquetas, carnet, gasto_ia, evaluacion_ia,
-    mediciones_sistema,
+    mediciones_sistema, mediciones_tiempos,
 )
 from core import ratelimit, metricas_sistema
 from core.config import settings
@@ -351,6 +351,7 @@ if settings.modulos_tesis:
     app.include_router(encuestas.router)
     app.include_router(evaluacion_ia.router)
     app.include_router(mediciones_sistema.router)
+    app.include_router(mediciones_tiempos.router)
 app.include_router(productos.router)
 app.include_router(servicios.router)
 app.include_router(ventas.router)
