@@ -674,6 +674,8 @@ export default function HistoriasClinicas() {
                     form={form} resaltados={highlights}
                     set={setCampo} setEop={setEop} setLibreDemanda={setLibreDemanda}
                     setTratamientos={setTratamientos} setProductosAplicados={setProductosAplicados}
+                    setVacunas={v => setLista('vacunas_items', v)} catalogoVacunas={catalogoVacunas}
+                    especie={paciente?.especie}
                     medicamentos={medicamentos} productos={productos} senalIA={senalIA}
                   >
                     {pie}

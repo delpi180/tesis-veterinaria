@@ -70,8 +70,13 @@ describe('buildPayload con solo los campos de Volki', () => {
       'antecedentes', 'tipo_consulta', 'tiempo_evolucion', 'frecuencia_cardiaca',
       'frecuencia_respiratoria', 'tllc', 'pulso', 'linfonodulos',
       'diagnostico_presuntivo', 'diagnosticos_diferenciales', 'examenes_solicitados',
-      'pronostico', 'vacunas_items',
+      'pronostico',
     ]) expect(p[campo]).toBeNull()
+  })
+
+  it('las vacunas SÍ se guardan en la consulta nueva (de ahí salen los recordatorios)', () => {
+    const p = buildPayload(lleno(), true)
+    expect(p.vacunas_items).toEqual([{ vacuna: 'Antirrábica', lote: 'A1', proxima_dosis: '2027-10-21' }])
   })
 
   it('conserva lo que Volki sí tiene', () => {
@@ -114,7 +119,7 @@ describe('armarPayloadConsulta', () => {
     expect(p.motivo_consulta).toBe('Vómitos')
     expect(p.antecedentes).toBeNull()
     expect(p.frecuencia_cardiaca).toBeNull()
-    expect(p.vacunas_items).toBeNull()
+    expect(p.vacunas_items).toHaveLength(1)   // la vacuna con su próxima dosis no se recorta
   })
 
   it('el método guardado es el que se eligió, no el que se adivine', () => {
@@ -184,7 +189,12 @@ describe('la IA en una consulta nueva no pierde lo que Volki no tiene', () => {
     expect(r.frecuencia_cardiaca).toBe('')
     expect(r.pronostico).toBe('')
     expect(r.diagnostico_presuntivo).toBe('')
-    expect(r.vacunas_items).toEqual([])
+  })
+
+  it('las vacunas sí se llenan: tienen su lista en la consulta nueva', () => {
+    const r = mezclarDatosIA(formBase(), datos, [], true)
+    expect(r.vacunas_items).toHaveLength(1)
+    expect(r.vacunas_items[0].vacuna).toBe('Antirrábica')
   })
 
   it('el diagnóstico dictado solo como «presuntivo» llega a la casilla Diagnóstico', () => {
@@ -237,12 +247,20 @@ describe('la IA en una consulta nueva no pierde lo que Volki no tiene', () => {
       'Dictado: FC 120 lpm; FR 28 rpm; TLLC normal; Pulso fuerte; Pronóstico reservado; Tipo de consulta urgencia / emergencia')
   })
 
-  it('las vacunas dictadas quedan en Observaciones con su lote y próxima dosis', () => {
+  it('las vacunas dictadas quedan como vacunas, con su lote y próxima dosis, no como texto', () => {
     const r = mezclarDatosIA(formBase(), {
       vacunas_items: [{ vacuna: 'Antirrábica', lote: 'AB123', proxima_dosis: '2027-10-21' }, { vacuna: 'Sextuple' }],
     }, [], true)
-    expect(r.observaciones).toBe('Vacunas: Antirrábica (lote AB123, próxima dosis 2027-10-21); Sextuple')
-    expect(r.vacunas_items).toEqual([])
+    expect(r.vacunas_items).toHaveLength(2)
+    expect(r.vacunas_items[0]).toMatchObject({ vacuna: 'Antirrábica', lote: 'AB123', proxima_dosis: '2027-10-21' })
+    expect(r.observaciones).toBe('')
+  })
+
+  it('dictar dos veces la misma vacuna no la duplica', () => {
+    const d = { vacunas_items: [{ vacuna: 'Antirrábica', proxima_dosis: '2027-10-21' }] }
+    const una = mezclarDatosIA(formBase(), d, [], true)
+    const dos = mezclarDatosIA(una, d, [], true)
+    expect(dos.vacunas_items).toHaveLength(1)
   })
 
   it('agrega debajo de lo que el doctor ya escribió, sin pisarlo', () => {
