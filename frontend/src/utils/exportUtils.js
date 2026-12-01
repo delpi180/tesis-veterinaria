@@ -1,6 +1,6 @@
 import { PDF_MARCA } from '../core/color'
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { clinicaActual } from '../services/clinica'
 
 /**
@@ -36,7 +36,8 @@ export function exportarPDF(titulo, columnas, filas, orientacion = 'portrait', o
   const inicioTabla = lineas.length ? 34 + lineas.length * 5 + 1 : 32;
 
   // Table
-  doc.autoTable({
+  // jspdf-autotable 5 ya no se acopla solo a jsPDF (doc.autoTable no existe): se llama como función.
+  autoTable(doc, {
     head: [columnas],
     body: filas,
     startY: inicioTabla,
