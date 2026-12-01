@@ -16,12 +16,14 @@ import type { Resaltado } from './campos'
 import TablaRp from './TablaRp'
 import type { MedicamentoInventario } from './ListaTratamientos'
 import TablaProductos from './TablaProductos'
+import ListaVacunas from './ListaVacunas'
+import type { VacunaCatalogo } from './ListaVacunas'
 import type { ProductoInventario } from './TablaProductos'
 import {
   ESTADOS_SISTEMA_VOLKI, OPT, SISTEMAS_EOP, SISTEMA_LABELS, toLocalDatetimeString,
 } from '@src/utils/historiaClinica'
 import type {
-  CampoTexto, FormConsulta, ItemProductoAplicado, ItemTratamiento,
+  CampoTexto, FormConsulta, ItemProductoAplicado, ItemTratamiento, ItemVacuna,
 } from '@src/utils/historiaClinica'
 
 type Panel = 'alimentacion' | 'eog' | 'eop' | 'tratamiento'
@@ -44,6 +46,9 @@ interface Props {
   setLibreDemanda: (valor: boolean) => void
   setTratamientos: (items: ItemTratamiento[]) => void
   setProductosAplicados: (items: ItemProductoAplicado[]) => void
+  setVacunas: (items: ItemVacuna[]) => void
+  catalogoVacunas: VacunaCatalogo[]
+  especie?: string
   medicamentos: MedicamentoInventario[]
   productos: ProductoInventario[]
   /** Sube cada vez que la IA llena el formulario: abre los paneles que recibieron datos. */
@@ -61,6 +66,7 @@ function tieneDatos(form: FormConsulta, panel: Panel): boolean {
 
 export default function FormularioVolki({
   form, resaltados: hl, set, setEop, setLibreDemanda, setTratamientos, setProductosAplicados,
+  setVacunas, catalogoVacunas, especie,
   medicamentos, productos, senalIA, children,
 }: Props) {
   const { token } = theme.useToken()
@@ -273,6 +279,14 @@ export default function FormularioVolki({
             </Campo>
           </Col>
         </Row>
+
+        <Flex vertical gap={8} style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 12 }}>
+          <Typography.Title level={5} style={{ margin: 0 }}>Vacunas aplicadas</Typography.Title>
+          <ListaVacunas
+            items={form.vacunas_items} catalogo={catalogoVacunas} especie={especie}
+            desde={form.fecha || undefined} onChange={setVacunas}
+          />
+        </Flex>
 
         <Flex vertical gap={8} style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 12 }}>
           <Typography.Title level={5} style={{ margin: 0 }}>Productos aplicados</Typography.Title>

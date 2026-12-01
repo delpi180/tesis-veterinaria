@@ -363,7 +363,7 @@ export const CAMPOS_FUERA_DE_VOLKI: (keyof FormConsulta)[] = [
   'antecedentes', 'tipo_consulta', 'tiempo_evolucion',
   'frecuencia_cardiaca', 'frecuencia_respiratoria', 'tllc', 'pulso', 'linfonodulos',
   'diagnostico_presuntivo', 'diagnosticos_diferenciales',
-  'examenes_solicitados', 'pronostico', 'vacunas_items',
+  'examenes_solicitados', 'pronostico',
 ]
 
 /** A qué casilla del formulario de Volki va lo que Volki no tiene cuando la IA lo
@@ -377,7 +377,7 @@ export const DESTINO_VOLKI: Record<string, CampoTexto> = {
   examenes_solicitados: 'indicaciones',
   frecuencia_cardiaca: 'observaciones', frecuencia_respiratoria: 'observaciones',
   tllc: 'observaciones', pulso: 'observaciones', pronostico: 'observaciones',
-  tipo_consulta: 'observaciones', vacunas_items: 'observaciones',
+  tipo_consulta: 'observaciones',
 }
 
 /** Minúsculas, sin tildes ni signos y con espacios simples: para comparar textos. */
@@ -462,19 +462,6 @@ export function redirigirAVolki(next: FormConsulta, prev: FormConsulta, datos: D
     next.observaciones = next.observaciones.trim() === ''
       ? `Dictado: ${nuevas.join('; ')}`
       : `${next.observaciones.trim()}\nDictado: ${nuevas.join('; ')}`
-
-  const vacunas = (datos.vacunas_items ?? [])
-    .filter(v => v?.vacuna?.trim())
-    .map(v => {
-      const extra = [v.lote ? `lote ${v.lote}` : '', v.proxima_dosis ? `próxima dosis ${v.proxima_dosis}` : '']
-        .filter(Boolean).join(', ')
-      return extra ? `${v.vacuna!.trim()} (${extra})` : v.vacuna!.trim()
-    })
-    .filter(v => !normalizarTexto(next.observaciones).includes(normalizarTexto(v)))
-  if (vacunas.length > 0)
-    next.observaciones = next.observaciones.trim() === ''
-      ? `Vacunas: ${vacunas.join('; ')}`
-      : `${next.observaciones.trim()}\nVacunas: ${vacunas.join('; ')}`
 }
 
 export function buildPayload(formCompleto: FormConsulta, soloVolki = false) {
@@ -925,7 +912,9 @@ export function mezclarDatosIA(
     next.tratamiento_items = mergedTx
   }
 
-  if (!soloVolki && Array.isArray(datos.vacunas_items) && datos.vacunas_items.length > 0) {
+  // Las vacunas se guardan como vacunas (con su próxima dosis) también en la consulta nueva:
+  // de ahí salen los recordatorios y el carnet; como texto en Observaciones no avisaban a nadie.
+  if (Array.isArray(datos.vacunas_items) && datos.vacunas_items.length > 0) {
     const existingVx = (prev.vacunas_items || []).filter(i => i.vacuna?.trim())
     const mergedVx = [...existingVx]
     const nPreviasVx = existingVx.length   // ver comentario en tratamientos
