@@ -18,8 +18,9 @@ from routers import (
     evaluadores, sus, tam, encuestas, productos, servicios, ventas,
     busqueda, inventario, asistencia, mi_panel, actividad, configuracion, errores,
     respaldo, catalogos, tratamientos, etiquetas, carnet, gasto_ia, evaluacion_ia,
+    mediciones_sistema,
 )
-from core import ratelimit
+from core import ratelimit, metricas_sistema
 from core.config import settings
 from core.security import verificar_token, hash_password
 from services.transcription import transcribe_audio
@@ -269,6 +270,35 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Señales de infraestructura (latencia, tráfico, errores, saturación). Se
+# registra DESPUÉS de CORS para quedar como capa más externa: mide la petición
+# completa, incluidos los rechazos del middleware de auth. Solo con
+# MODULOS_TESIS; fuera de las pruebas de tesis no corre.
+#
+# Quedan fuera de la estadística lo que no es uso real del sistema: el
+# healthcheck de Railway (lo llama cada pocos segundos y, al ser tan rápido,
+# achata los percentiles), la propia consola de mediciones (que consulta cada
+# pocos segundos) y el canal SSE (una conexión abierta no es una petición lenta).
+_SIN_MEDIR = ("/api/health", "/api/mediciones/", "/api/citas/stream")
+
+if settings.modulos_tesis:
+    @app.middleware("http")
+    async def _medir_peticion(request: Request, call_next):
+        path = request.url.path
+        if path.startswith(_SIN_MEDIR):
+            return await call_next(request)
+        inicio = time.perf_counter()
+        metricas_sistema.recolector.entrar()
+        estado = 500   # si call_next lanza, el 500 lo arma el handler de más afuera
+        try:
+            response = await call_next(request)
+            estado = response.status_code
+            return response
+        finally:
+            metricas_sistema.recolector.salir(
+                request.method, path, (time.perf_counter() - inicio) * 1000, estado,
+            )
+
 @app.exception_handler(Exception)
 async def _error_no_controlado(request: Request, exc: Exception):
     """Cualquier error NO controlado: lo registramos del lado servidor (con
@@ -320,6 +350,7 @@ if settings.modulos_tesis:
     app.include_router(tam.router)
     app.include_router(encuestas.router)
     app.include_router(evaluacion_ia.router)
+    app.include_router(mediciones_sistema.router)
 app.include_router(productos.router)
 app.include_router(servicios.router)
 app.include_router(ventas.router)
@@ -372,6 +403,8 @@ async def startup():
     _avisar_secretos_por_defecto()
     _seed_admin()
     _reestablecer_password_admin()
+    if settings.modulos_tesis:
+        metricas_sistema.iniciar_muestreo(settings.medir_sistema_intervalo_seg, _BUILD)
 
     from routers.citas import poll_sse_events
     import asyncio

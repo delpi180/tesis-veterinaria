@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Col, Flex, Row, Tabs, Typography } from 'antd'
-import { BarChartOutlined, ClockCircleOutlined, DollarOutlined, FormOutlined, RobotOutlined } from '@ant-design/icons'
+import { BarChartOutlined, ClockCircleOutlined, DashboardOutlined, DollarOutlined, FormOutlined, RobotOutlined } from '@ant-design/icons'
 import Encuestas from '../components/mediciones/Encuestas'
 import Resultados from '../components/mediciones/Resultados'
 import TiemposPanel from '../components/mediciones/TiemposPanel'
@@ -9,6 +9,7 @@ import ExactitudPanel from '../components/mediciones/ExactitudPanel'
 import WerPanel from '../components/mediciones/WerPanel'
 import BancoCasosPanel from '../components/mediciones/BancoCasosPanel'
 import GastoPanel from '../components/mediciones/GastoPanel'
+import SistemaPanel from '../components/mediciones/SistemaPanel'
 import { MEDIDAS } from '@src/core/medidas'
 
 const { Title, Text } = Typography
@@ -50,6 +51,7 @@ export default function Mediciones() {
           ),
         },
         { key: 'gasto', label: 'Gasto de IA', icon: <DollarOutlined />, children: <GastoPanel /> },
+        { key: 'sistema', label: 'Infraestructura', icon: <DashboardOutlined />, children: <SistemaPanel /> },
       ]} />
     </div>
   )

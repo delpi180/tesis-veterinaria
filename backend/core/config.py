@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     # cuando haya que volver a medir.
     modulos_tesis: bool = False
 
+    # Cada cuántos segundos se guarda una muestra de las señales de
+    # infraestructura (latencia, tráfico, errores, saturación). Solo con
+    # MODULOS_TESIS activo.
+    medir_sistema_intervalo_seg: int = 60
+
     # Rate-limit del login (anti fuerza bruta)
     login_max_intentos: int = 8     # intentos fallidos permitidos
     login_ventana_seg:  int = 300   # ventana de tiempo (5 min)
