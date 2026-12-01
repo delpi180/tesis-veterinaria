@@ -96,6 +96,30 @@ def _patch_dates(datos: dict, today: date) -> dict:
     return datos
 
 
+# ── Cifras habladas ─────────────────────────────────────────────────────────
+# En un dictado real nadie dice "16 semanas": dice "dieciséis semanas". Los
+# cálculos de fecha en código (plazos y edades) trabajan con cifras, así que se
+# convierten antes. Solo se usa para esos cálculos, nunca para el texto guardado.
+_UNIDADES = {
+    "cero": 0, "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
+    "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "trece": 13, "catorce": 14,
+    "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18, "diecinueve": 19, "veinte": 20,
+    "veintiun": 21, "veintiuno": 21, "veintiuna": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24,
+    "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28, "veintinueve": 29,
+}
+_DECENAS = {"treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90}
+_RE_COMPUESTO = re.compile(
+    r"\b(" + "|".join(_DECENAS) + r")(?:\s+y\s+(" + "|".join(k for k in _UNIDADES if 0 < _UNIDADES[k] < 10) + r"))?\b"
+)
+_RE_UNIDAD = re.compile(r"\b(" + "|".join(sorted(_UNIDADES, key=len, reverse=True)) + r")\b")
+
+
+def _numeros_a_cifras(texto: str) -> str:
+    t = _quitar_tildes(texto or "")
+    t = _RE_COMPUESTO.sub(lambda m: str(_DECENAS[m.group(1)] + (_UNIDADES[m.group(2)] if m.group(2) else 0)), t)
+    return _RE_UNIDAD.sub(lambda m: str(_UNIDADES[m.group(1)]), t)
+
+
 # ── Dosis que dependen de la edad ("a las 16 semanas", "al año de edad") ─────
 #
 # Restar edades es aritmética de calendario, que un modelo de lenguaje hace mal
@@ -116,8 +140,7 @@ def _dias_de(n: int, unidad: str) -> float:
 
 
 def _dosis_por_edad(texto: str, today: date) -> date | None:
-    # Sin quitar tildes ni la ñ: los patrones ya las contemplan.
-    t = (texto or "").lower()
+    t = _numeros_a_cifras(texto)
     objetivo = _EDAD_OBJETIVO.search(t)
     if not objetivo:
         return None
@@ -153,8 +176,8 @@ def _corregir_dosis_por_edad(datos: dict, texto: str, today: date) -> None:
 # agenda es un paciente que no vuelve, así que se asegura en código.
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}")
 _PLAZO_DE_CONTROL = re.compile(
-    r"(?:control|repetir|repetici[oó]n|retiro\s+de\s+puntos|revisi[oó]n|cirug[ií]a|seguimiento|"
-    r"ecograf[ií]a|radiograf[ií]a|perfil|hemograma|cultivo|t4)\b[^.;\n]*?"
+    r"(?:control\w*|repet\w+|repetici[oó]n|retir\w+(?:\s+\w+){0,2}?\s+puntos|revis\w+|cirug[ií]a|"
+    r"seguimiento|ecograf[ií]a|radiograf[ií]a|perfil|hemograma|cultivo|t4)\b[^.;\n]{0,80}?"
     r"\b(?:en|dentro\s+de)\s+(\d+)\s+(d[ií]as?|semanas?|meses|mes)\b",
     re.IGNORECASE,
 )
@@ -163,7 +186,7 @@ _PLAZO_DE_CONTROL = re.compile(
 def _cita_por_plazo(texto: str, today: date) -> str | None:
     """El plazo explícito MÁS CERCANO de control/repetición/retiro de puntos."""
     fechas = []
-    for m in _PLAZO_DE_CONTROL.finditer(texto or ""):
+    for m in _PLAZO_DE_CONTROL.finditer(_numeros_a_cifras(texto)):
         r = _resolve_date(f"en {m.group(1)} {m.group(2)}", today)
         if _ISO.match(r):
             fechas.append(r)
@@ -205,6 +228,10 @@ NÚMEROS — constantes y dosis:
   dosis: "treinta y nueve dos"→39.2; "cuatro kilos y medio"→4.5;
   "ciento veinte"→120; "cuatro miligramos por kilo"→"4 mg/kg";
   "cero punto uno"→"0.1". Nunca dejes el número escrito en palabras.
+- En el habla se dice "seis kilos con ocho" o "seis ocho" para 6.8 kg, y "tres
+  kilos con doscientos gramos" para 3.2 kg: "N kilos con M" es N.M (M de dos
+  cifras o gramos). "treinta y ocho coma seis" es 38.6. Nunca te quedes solo con
+  la parte entera del peso.
 - Si un número quedó cortado o no se entiende, pon null en ese campo. Un hueco
   se completa a mano; un número inventado se le administra al animal.
 
@@ -241,8 +268,12 @@ NO PIERDAS LO DICTADO — dónde va cada cosa:
   indicado, fluidoterapia, fisioterapia, control de peso, seguimiento y
   recomendaciones al propietario. Copia estas frases tal como se dictaron; no las
   resumas ni las descartes porque no tengan dosis.
-- "diagnostico_*": el nombre de la enfermedad con sus siglas y grados tal cual
-  ("grado III", "Estadio C", "(DAPP)"). No los acortes.
+- "diagnostico_*": el nombre de la enfermedad con sus siglas, grados, estadios y
+  calificativos tal cual ("grado III", "Estadio C", "(DAPP)", "IRIS estadio dos" →
+  "IRIS estadio 2", "estable", "controlado", "en reducción de peso"). No los
+  acortes. Si el veterinario no dice "diagnóstico" pero concluye algo ("lo veo
+  sano y apto para vacunar", "cicatrización adecuada"), eso es el diagnóstico
+  presuntivo.
 - HALLAZGOS DEL EXAMEN FÍSICO → "examen_particular", un sistema por hallazgo,
   copiando la frase dictada (sin resumir). Si un mismo sistema tiene varios
   hallazgos, júntalos con coma:
@@ -266,6 +297,13 @@ NO PIERDAS LO DICTADO — dónde va cada cosa:
 - Resultados de laboratorio o estudios hechos en la consulta (creatinina, T4,
   citología, test rápido, ecografía, leucocitosis) → "detalle" (anamnesis) si no
   son un examen solicitado a futuro. Los solicitados a futuro → "examenes_solicitados".
+- "_no_ubicado": lista de frases CORTAS, copiadas tal cual del dictado, con todo
+  dato clínico que NO pudiste poner en ningún otro campo (un hallazgo sin sistema
+  claro, un resultado de laboratorio, un antecedente, una indicación suelta). Es
+  tu red de seguridad: es mejor listar de más un dato clínico que perderlo.
+  NO listes muletillas, saludos, la identificación del animal (especie, raza,
+  edad, sexo, nombre) ni nada que ya hayas escrito en otro campo. Vacía [] si no
+  quedó nada fuera.
 - Nunca dejes fuera un término clínico dictado (diagnóstico, sigla, fármaco,
   procedimiento, hallazgo). Si no sabes en qué campo va, ponlo en "detalle" o en
   "indicaciones" en vez de omitirlo.
@@ -381,7 +419,8 @@ ESQUEMA JSON (todas las claves; null si no se menciona):
   "tratamiento_items": [{{"medicamento": str, "dosis": str, "via": str, "frecuencia": str, "duracion": str, "dicho": str}}],
   "vacunas_items": [{{"vacuna": str, "lote": str, "proxima_dosis": str, "dicho": str}}],
   "indicaciones": str, "pronostico": str, "proxima_cita": str,
-  "_inferencias": {{"campo": "explicito"|"inferido", ...}}
+  "_inferencias": {{"campo": "explicito"|"inferido", ...}},
+  "_no_ubicado": [str, ...]
 }}
 """
 
@@ -449,6 +488,9 @@ def _build_schema() -> dict:
         "proxima_cita": _s(),
         # Marca explícito/inferido solo para los campos de opción cerrada
         "_inferencias": _obj({c: _enum(["explicito", "inferido"]) for c in _CERRADOS}),
+        # Lo clínico dictado que no cupo en ningún otro campo (lo decide el modelo,
+        # que distingue un hallazgo de una muletilla; una regla de palabras no).
+        "_no_ubicado": {"type": "array", "items": {"type": "string"}},
     }
     return _obj(props)
 
@@ -525,21 +567,60 @@ def _validar_rangos(datos: dict) -> dict:
 _DIVISOR_DE_FRASES = re.compile(r"[.;:\n]|,(?=\s)")
 
 
+_FRASE_LARGA = 14      # palabras: más que esto es habla sin puntuación, no una frase
+_ENTORNO = 4           # palabras a cada lado de la palabra sin ubicar
+
+
+def _ventanas(frase: str, perdidas: list[str]) -> list[str]:
+    """Recorta una frase larga al entorno de las palabras sin ubicar."""
+    palabras = frase.split()
+    raices = {_quitar_tildes(p)[:5] for p in perdidas}
+    marcadas = [i for i, w in enumerate(palabras)
+                if _quitar_tildes(re.sub(r"[^\wÁÉÍÓÚÜÑáéíóúüñ]", "", w))[:5] in raices]
+    rangos: list[list[int]] = []
+    for i in marcadas:
+        lo, hi = max(0, i - _ENTORNO), min(len(palabras), i + _ENTORNO + 1)
+        if rangos and lo <= rangos[-1][1] + 2:   # contiguas o a una palabra de distancia
+            rangos[-1][1] = max(rangos[-1][1], hi)
+        else:
+            rangos.append([lo, hi])
+    return [" ".join(palabras[lo:hi]) for lo, hi in rangos]
+
+
+def _agregar_a_detalle(datos: dict, trozos: list[str], etiqueta: str) -> list[str]:
+    """Añade trozos a `detalle` sin repetir lo que ya está escrito allí."""
+    previo = (datos.get("detalle") or "").strip()
+    ya = _quitar_tildes(previo)
+    nuevos = []
+    for t in trozos:
+        t = (t or "").strip(" .;,")
+        if len(t) >= 3 and _quitar_tildes(t) not in ya and t not in nuevos:
+            nuevos.append(t)
+    if nuevos:
+        nota = f"{etiqueta}: " + "; ".join(nuevos)
+        datos["detalle"] = f"{previo}\n{nota}" if previo else nota
+    return nuevos
+
+
 def _rescatar_sin_ubicar(datos: dict, texto: str) -> list[str]:
-    """Agrega a `detalle` las frases con palabras clínicas sin ubicar. Devuelve las frases."""
+    """Red de seguridad para texto puntuado: agrega a `detalle` las frases cortas
+    cuyas palabras clínicas no están en ningún campo. Devuelve las frases.
+
+    Con habla corrida (sin comas ni puntos, lo normal en un dictado) se recorta el
+    entorno de cada palabra sin ubicar. Las muletillas y los verbos conjugados ya
+    no cuentan como palabra perdida (ver `_RUIDO_DE_HABLA`); y antes de esta red
+    el propio modelo ya listó lo que no pudo ubicar (`_no_ubicado`).
+    """
     rescatadas: list[str] = []
     for frase in _DIVISOR_DE_FRASES.split(texto or ""):
         frase = frase.strip()
         if len(frase) < 4:
             continue
-        if terminos_sin_ubicar(frase, datos, maximo=1, solo_volki=True):
-            if frase not in rescatadas:
-                rescatadas.append(frase)
-    if rescatadas:
-        previo = (datos.get("detalle") or "").strip()
-        nota = "Dictado sin ubicar: " + "; ".join(rescatadas)
-        datos["detalle"] = f"{previo}\n{nota}" if previo else nota
-    return rescatadas
+        perdidas = terminos_sin_ubicar(frase, datos, maximo=60, solo_volki=True)
+        if not perdidas:
+            continue
+        rescatadas += [frase] if len(frase.split()) <= _FRASE_LARGA else _ventanas(frase, perdidas)
+    return _agregar_a_detalle(datos, rescatadas, "Dictado sin ubicar")
 
 
 # ── Guardia: valores clínicos que el dictado no respalda ─────────────────────
@@ -615,6 +696,18 @@ dalmata collie west highland white bengali ragdoll sphynx british shorthair long
 danes bernardo akita samoyedo bichon frise basset hound pekines lhasa apso gran
 """.split())
 
+# Cifras y unidades dichas en voz alta ("cuatro kilos", "treinta y ocho coma seis
+# grados"): ya quedaron guardadas como número, no son contenido que se perdió.
+_PALABRAS_COMUNES |= set(_UNIDADES) | set(_DECENAS) | set("""
+bueno bueno entonces tenemos estamos vamos encuentro encontramos encontrado observo observamos noto veo vimos
+presenta presentando presentan examinar examinarlo examinarla revisar revisamos receto recete recetar puse poner
+pongo ponemos dejar dejamos dejo hacer hacemos haremos hagamos controlarlo controlarla controlamos perrito perrita
+gatito gatita animalito mascota peludo peluda quedamos queda quedan seria sería quiero quisiera ahorita
+coma punto medio medios cientos ciento doscientos doscientas trescientos trescientas cuatrocientos quinientos
+seiscientos setecientos ochocientos novecientos mil miligramos miligramo mililitros mililitro gramos kilos kilogramos
+grados centigrados celsius latidos minuto minutos litros veces
+""".split())
+
 
 # Los campos de opción cerrada guardan un código ("leve_5", "deprimido"), no las
 # palabras que dijo el veterinario ("deshidratación leve", "letárgico"). Sin esto,
@@ -661,6 +754,12 @@ def _palabras_de_los_cerrados(datos: dict) -> str:
         if datos.get(campo) not in (None, ""):
             extra.append(palabras)
     return " ".join(extra)
+
+
+# Verbos conjugados y con pronombre pegado ("encontramos", "estaremos", "revisándolo",
+# "controlarlo"): son el relleno del habla, no un hallazgo. Se descartan por su
+# terminación. Los participios (distendido, desorientado) NO: son hallazgos.
+_RUIDO_DE_HABLA = re.compile(r"(amos|emos|imos|aron|eron|ando|iendo|ndolo|ndola|ndole|arlo|arla|erlo|erla|irlo|irla|arle|erle|irle)$")
 
 
 def _quitar_tildes(t: str) -> str:
@@ -715,7 +814,7 @@ def terminos_sin_ubicar(texto: str, datos: dict, maximo: int = 12, solo_volki: b
                     and sum(c.isupper() for c in limpia) >= 2)
         if not es_sigla and len(base) < 6:
             continue
-        if base.isdigit() or base in _PALABRAS_COMUNES:
+        if base.isdigit() or base in _PALABRAS_COMUNES or _RUIDO_DE_HABLA.search(base):
             continue
         raiz = base[:5]
         if raiz in raices_escritas or raiz in vistos:
@@ -819,6 +918,7 @@ def extraer_historia(texto: str, db=None, solo_volki: bool = False,
 
     # _inferencias: conservar solo las de campos realmente completados
     raw_inf = parsed.pop("_inferencias", {}) or {}
+    no_ubicado_ia = [x for x in (parsed.pop("_no_ubicado", None) or []) if isinstance(x, str)]
     inferencias = {
         k: v for k, v in raw_inf.items()
         if v and parsed.get(k) not in (None, "", [], {})
@@ -832,9 +932,12 @@ def extraer_historia(texto: str, db=None, solo_volki: bool = False,
 
     # Lo dictado que ningún campo recogió va a "detalle" para que no se pierda.
     # Se hace al final del post-procesado: compara contra el resultado ya limpio.
+    # Primero lo que el modelo reconoce que no pudo ubicar; después, la red de
+    # palabras para texto puntuado, que mira el resultado ya con esa lista.
+    guardadas = _agregar_a_detalle(parsed, no_ubicado_ia, "No ubicado")
     rescatadas = _rescatar_sin_ubicar(parsed, texto)
-    if rescatadas:
-        print(f"[GPT] Frases sin campo, rescatadas en detalle: {len(rescatadas)}")
+    if guardadas or rescatadas:
+        print(f"[GPT] Sin campo -> detalle: {len(guardadas)} del modelo, {len(rescatadas)} por reglas")
 
     # Marcar los tratamientos que no coinciden con nada del inventario. Se
     # comprueba acá y no se le pregunta al modelo: si se equivocó al reconocer

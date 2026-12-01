@@ -209,3 +209,67 @@ def test_rescate_no_duplica_lo_que_ya_esta_en_su_campo():
 def test_rescate_ignora_razas_y_rotulos():
     datos = {"motivo_consulta": "primera vacunación", "detalle": None}
     assert H._rescatar_sin_ubicar(datos, "Canino, Labrador, 2 meses. Hallazgos: primera vacunación.") == []
+
+
+# ── Dictado hablado: números en palabras y habla sin puntuación ──────────────
+
+def test_numeros_hablados_a_cifras():
+    assert "38 coma 6" in H._numeros_a_cifras("treinta y ocho coma seis")
+    assert H._numeros_a_cifras("dieciséis semanas") == "16 semanas"
+    assert H._numeros_a_cifras("veintiún días") == "21 dias"
+    assert H._numeros_a_cifras("en un mes") == "en 1 mes"
+    assert H._numeros_a_cifras("noventa") == "90"
+
+
+def test_dosis_por_edad_con_numeros_en_palabras():
+    hoy = H.date(2026, 12, 1)
+    f = H._dosis_por_edad("felino mestizo de tres meses, tercera dosis a las dieciséis semanas", hoy)
+    assert f == H.date(2026, 12, 22)
+    f = H._dosis_por_edad("schnauzer de cuatro meses, el refuerzo lo vamos a hacer al año de edad", hoy)
+    assert H.date(2027, 7, 25) <= f <= H.date(2027, 8, 10)
+
+
+def test_cita_de_respaldo_con_plazo_en_palabras():
+    hoy = H.date(2026, 12, 1)
+    d = {"proxima_cita": None}
+    H._asegurar_fechas(d, "le retiro los puntos y lo controlo en diez días", hoy)
+    assert d["proxima_cita"] == "2026-12-11"
+
+
+def test_rescate_en_habla_corrida_recorta_y_no_copia_muletillas():
+    datos = {"motivo_consulta": "se rasca las orejas", "peso_kg": 4, "detalle": None, "examen_particular": {},
+             "proxima_cita": "2027-01-01"}
+    texto = ("bueno eh tenemos un felino de tres años que pesa cuatro kilos y viene porque se rasca las orejas "
+             "y al examinarlo encontramos cerumen oscuro y ácaros en la otoscopia entonces le limpio los oídos "
+             "y lo controlamos en un mes")
+    r = H._rescatar_sin_ubicar(datos, texto)
+    nota = datos["detalle"]
+    assert "cerumen oscuro" in nota and "otoscopia" in nota
+    assert "bueno eh tenemos" not in nota and "encontramos" not in H.terminos_sin_ubicar(texto, datos)
+
+
+def test_participios_son_hallazgos_y_conjugaciones_son_ruido():
+    perdidas = H.terminos_sin_ubicar("encontramos revisándolo distendido desorientado", {"motivo_consulta": "x"})
+    assert "distendido" in perdidas and "desorientado" in perdidas
+    assert "encontramos" not in perdidas and "revisándolo" not in perdidas
+
+
+def test_lista_no_ubicado_del_modelo_va_a_detalle_sin_repetir():
+    datos = {"detalle": "cerumen oscuro en el oído"}
+    nuevos = H._agregar_a_detalle(datos, ["Cerumen oscuro en el oído", "T4 total elevada", "  ", "ok"], "No ubicado")
+    assert nuevos == ["T4 total elevada"]                    # lo repetido y lo mínimo se descartan
+    assert datos["detalle"].endswith("No ubicado: T4 total elevada")
+
+
+def test_extraer_agrega_lo_que_el_modelo_dice_que_no_ubico(monkeypatch):
+    payload = {"motivo_consulta": "control de hipertiroidismo",
+               "_no_ubicado": ["T4 total dentro del rango", "sin vómitos"]}
+    for k in H.HISTORIA_SCHEMA["properties"]:
+        payload.setdefault(k, None)
+    fake = MagicMock()
+    fake.chat.completions.create.return_value = _fake_completion(payload)
+    monkeypatch.setattr(H.settings, "openai_api_key", "test-key")
+    with patch.object(H, "OpenAI", return_value=fake):
+        r = H.extraer_historia("control de hipertiroidismo, T4 total dentro del rango, sin vómitos")
+    assert "T4 total dentro del rango" in r["datos"]["detalle"]
+    assert "_no_ubicado" not in r["datos"]            # no se filtra la clave interna al resultado
