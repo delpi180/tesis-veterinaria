@@ -538,12 +538,14 @@ export type ModoRegistro = 'manual' | 'ia'
  *  se toca la medición original. */
 export function armarPayloadConsulta(
   form: FormConsulta,
-  { editando, modo, inicioMs, ahoraMs = Date.now(), etapasIA = null }: {
+  { editando, modo, inicioMs, ahoraMs = Date.now(), etapasIA = null, casoCodigo = null }: {
     editando: boolean
     modo: ModoRegistro | null
     inicioMs: number | null
     ahoraMs?: number
     etapasIA?: EtapasIA | null
+    /** Código del caso de prueba (V01…): une la medición con su caso. */
+    casoCodigo?: string | null
   },
 ): Record<string, unknown> {
   const payload = buildPayload(form, !editando)
@@ -551,6 +553,7 @@ export function armarPayloadConsulta(
     const total = Math.max(1, Math.round((ahoraMs - inicioMs) / 1000))
     payload.segundos_registro = total
     payload.metodo_registro = modo
+    if (casoCodigo) payload.caso_codigo = casoCodigo
     if (modo === 'ia') {
       const etapas = etapasDeLatencia(etapasIA, total)
       if (etapas) payload.etapas_registro = etapas

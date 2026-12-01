@@ -356,6 +356,9 @@ class HistoriaClinica(Base):
     # espera de verdad): {grabacion_s, transcripcion_s, extraccion_s, revision_s}.
     # En modo manual no hay etapas de IA y queda vacío.
     etapas_registro   = Column(JSONB)
+    # Código del caso de prueba que se estaba registrando (V01, G03…): une cada
+    # medición con su caso para poder anotarla y trazarla. Vacío en consultas reales.
+    caso_codigo       = Column(String(20), index=True)
 
     # Autoría: qué doctor veterinario llenó la historia (la hora es creado_en)
     veterinario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)

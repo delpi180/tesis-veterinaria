@@ -122,6 +122,21 @@ describe('armarPayloadConsulta', () => {
     expect(p.vacunas_items).toHaveLength(1)   // la vacuna con su próxima dosis no se recorta
   })
 
+  it('el código del caso viaja con la consulta nueva (para trazar la medición)', () => {
+    const p = armarPayloadConsulta(lleno(), { editando: false, modo: 'ia', inicioMs: inicio, ahoraMs: inicio + 1000, casoCodigo: 'V01' })
+    expect(p.caso_codigo).toBe('V01')
+  })
+
+  it('sin caso (una consulta real) no se manda código', () => {
+    const p = armarPayloadConsulta(lleno(), { editando: false, modo: 'manual', inicioMs: inicio, ahoraMs: inicio + 1000 })
+    expect('caso_codigo' in p).toBe(false)
+  })
+
+  it('al corregir una consulta guardada no se toca el código ni la medición', () => {
+    const p = armarPayloadConsulta(lleno(), { editando: true, modo: null, inicioMs: null, casoCodigo: 'V01' })
+    expect('caso_codigo' in p).toBe(false)
+  })
+
   it('el método guardado es el que se eligió, no el que se adivine', () => {
     const manual = armarPayloadConsulta(lleno(), { editando: false, modo: 'manual', inicioMs: inicio, ahoraMs: inicio + 1000 })
     const ia = armarPayloadConsulta(lleno(), { editando: false, modo: 'ia', inicioMs: inicio, ahoraMs: inicio + 1000 })
