@@ -215,7 +215,14 @@ export default function HistoriasClinicas() {
   useEffect(() => {
     if (!llenaRecepcion) return
     api.get('/api/usuarios/doctores')
-      .then((d: Doctor[]) => setDoctores(Array.isArray(d) ? d : []))
+      .then((d: Doctor[]) => {
+        const lista = Array.isArray(d) ? d : []
+        setDoctores(lista)
+        // Con un solo doctor en la clinica, elegirlo era un tramite que no
+        // decide nada: queda puesto solo. Si alguien ya eligio (al corregir
+        // una consulta vieja), se respeta lo que estaba.
+        if (lista.length === 1) setVetId(prev => prev || String(lista[0].id))
+      })
       .catch(() => setDoctores([]))
   }, [llenaRecepcion])
 
@@ -658,21 +665,38 @@ export default function HistoriasClinicas() {
                   >
                     <MedicineBoxOutlined style={{ color: BRAND.primary }} />
                     <label htmlFor="vet-atendio" style={{ fontWeight: 600 }}>Atendió el doctor:</label>
-                    <Select
-                      id="vet-atendio" value={vetId || undefined} placeholder="Selecciona…"
-                      status={errDoctor ? 'error' : undefined}
-                      onChange={(v: string) => { setVetId(v ?? ''); setErrDoctor(false) }}
-                      options={doctores.map(d => ({ value: String(d.id), label: d.nombre }))}
-                      style={{ minWidth: 220 }}
-                    />
+                    {doctores.length === 1 ? (
+                      // Un solo doctor: su nombre, ya fijo. No hay nada que elegir
+                      // y el desplegable solo estorbaba.
+                      <Typography.Text id="vet-atendio" strong style={{ fontSize: 15 }}>
+                        {doctores[0].nombre}
+                      </Typography.Text>
+                    ) : (
+                      <Select
+                        id="vet-atendio" value={vetId || undefined} placeholder="Selecciona…"
+                        status={errDoctor ? 'error' : undefined}
+                        onChange={(v: string) => { setVetId(v ?? ''); setErrDoctor(false) }}
+                        options={doctores.map(d => ({ value: String(d.id), label: d.nombre }))}
+                        style={{ minWidth: 220 }}
+                      />
+                    )}
                     {errDoctor && (
                       <Typography.Text type="danger" role="alert" style={{ fontSize: 13 }}>
                         Indica qué veterinario atendió la consulta.
                       </Typography.Text>
                     )}
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      La consulta queda a su nombre; tu usuario queda registrado como quien la escribió.
-                    </Typography.Text>
+                    {doctores.length === 0 ? (
+                      // Sin veterinarios activos el desplegable salia vacio y no
+                      // dejaba guardar, sin decir por que. Ahora lo dice.
+                      <Typography.Text type="warning" style={{ fontSize: 12 }}>
+                        No hay ningún veterinario activo. Crea o reactiva uno en Usuarios
+                        para poder guardar la consulta.
+                      </Typography.Text>
+                    ) : (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        La consulta queda a su nombre; tu usuario queda registrado como quien la escribió.
+                      </Typography.Text>
+                    )}
                   </Flex>
                 )}
 
