@@ -83,3 +83,48 @@ def test_flujo_completo_con_caso(client, admin, doctor):
             db = SessionLocal()
             db.execute(text("DELETE FROM historias_clinicas WHERE id=:h"), {"h": hid})
             db.commit(); db.close()
+
+
+@requiere_tesis
+def test_mover_consulta_a_otra_mascota_conserva_la_medicion(client, admin, doctor):
+    cli = client.get("/api/clientes/", headers=admin).json()
+    ids = [p["id"] for c in cli for p in c["pacientes"]]
+    if len(ids) < 2:
+        pytest.skip("Hacen falta dos pacientes")
+    origen, destino = ids[:2]
+    hid = None
+    try:
+        h = client.post(f"/api/pacientes/{origen}/historias/", headers=doctor, json={
+            "motivo_consulta": "QA mover", "segundos_registro": 77, "metodo_registro": "manual",
+            "caso_codigo": "QA02", "proxima_cita": "2031-03-04T10:00:00",
+        }).json()
+        hid = h["id"]
+
+        r = client.put(f"/api/mediciones/historias/{hid}/paciente", headers=doctor, json={"paciente_id": destino})
+        assert r.status_code == 204
+
+        assert client.get(f"/api/pacientes/{destino}/historias/{hid}", headers=doctor).status_code == 200
+        assert client.get(f"/api/pacientes/{origen}/historias/{hid}", headers=doctor).status_code == 404
+        d = client.get("/api/mediciones/tiempos?metodo=manual", headers=admin).json()
+        fila = next(f for f in d["filas"] if f["id"] == hid)
+        assert fila["paciente_id"] == destino and fila["total_s"] == 77 and fila["caso"] == "QA02"
+
+        from database import SessionLocal
+        from models import Cita
+        db = SessionLocal()
+        try:
+            citas = db.query(Cita).filter(Cita.notas.like(f"%historia clínica #{hid}%")).all()
+            assert citas and all(c.paciente_id == destino for c in citas)
+        finally:
+            db.close()
+
+        r = client.put(f"/api/mediciones/historias/{hid}/paciente", headers=doctor, json={"paciente_id": 99999999})
+        assert r.status_code == 404
+    finally:
+        if hid:
+            from sqlalchemy import text
+            from database import SessionLocal
+            db = SessionLocal()
+            db.execute(text("DELETE FROM citas WHERE notas LIKE :n"), {"n": f"%historia clínica #{hid}%"})
+            db.execute(text("DELETE FROM historias_clinicas WHERE id=:h"), {"h": hid})
+            db.commit(); db.close()

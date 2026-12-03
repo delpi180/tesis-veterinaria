@@ -13,13 +13,13 @@ Qué se mide, en segundos y en el navegador (lo que vive el usuario):
 """
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.attributes import flag_modified
 
 from database import get_db
-from models import HistoriaClinica
+from models import Cita, DocumentoPaciente, HistoriaClinica, Paciente, Tratamiento
 from services.estadistica import descriptivos, percentil
 
 router = APIRouter(prefix="/api/mediciones", tags=["Mediciones"])
@@ -40,6 +40,7 @@ def _fila(h: HistoriaClinica) -> dict:
         "caso": h.caso_codigo,
         "fecha": h.creado_en.isoformat() if h.creado_en else None,
         "paciente": h.paciente.nombre if h.paciente else f"#{h.paciente_id}",
+        "paciente_id": h.paciente_id,
         "veterinario": h.veterinario_nombre,
         "metodo": h.metodo_registro,
         # Hasta pulsar «Guardar» (lo que se midió desde que se eligió el modo).
@@ -113,4 +114,43 @@ def asignar_caso(historia_id: int, datos: Caso, db: Session = Depends(get_db)):
         raise HTTPException(404, "Historia no encontrada.")
     codigo = (datos.caso_codigo or "").strip().upper() or None
     h.caso_codigo = codigo
+    db.commit()
+
+
+class Destino(BaseModel):
+    paciente_id: int
+
+
+@router.put("/historias/{historia_id}/paciente", status_code=204)
+def mover_a_paciente(historia_id: int, datos: Destino, request: Request, db: Session = Depends(get_db)):
+    """Pasa una consulta registrada en la mascota equivocada a la que corresponde.
+
+    Es la misma fila: conserva fecha, veterinario, código de caso y tiempos medidos.
+    Con ella se mueven sus tratamientos, sus documentos y el control que agendó.
+    El movimiento queda en la bitácora de actividad.
+    """
+    h = db.get(HistoriaClinica, historia_id)
+    if not h:
+        raise HTTPException(404, "Historia no encontrada.")
+    destino = db.get(Paciente, datos.paciente_id)
+    if not destino:
+        raise HTTPException(404, "Mascota de destino no encontrada.")
+    origen_id = h.paciente_id
+    if origen_id == destino.id:
+        return
+    origen = h.paciente.nombre if h.paciente else "?"
+
+    h.paciente_id = destino.id
+    for modelo in (Tratamiento, DocumentoPaciente):
+        db.query(modelo).filter(modelo.historia_id == h.id).update(
+            {modelo.paciente_id: destino.id}, synchronize_session=False)
+    marca = f"Generado automáticamente desde la historia clínica #{h.id}"
+    for cita in db.query(Cita).filter(Cita.paciente_id == origen_id, Cita.notas.startswith(marca)).all():
+        # «#1» también es el comienzo de «#12»: lo que sigue no puede ser otro dígito.
+        if not cita.notas[len(marca):][:1].isdigit():
+            cita.paciente_id = destino.id
+
+    request.state.actividad_detalle = (
+        f"historia #{h.id} ({h.caso_codigo or 'sin caso'}): "
+        f"{origen} #{origen_id} → {destino.nombre} #{destino.id}")
     db.commit()
