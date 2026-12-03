@@ -5,6 +5,7 @@ import { DownloadOutlined, FilePdfOutlined, ReloadOutlined } from '@ant-design/i
 import { api } from '../../services/api'
 import { exportarPDF, exportarXLSX } from '../../utils/exportUtils'
 import { CASOS_MEDICION } from '@src/data/casosMedicion'
+import MoverConsulta from './MoverConsulta'
 import { mensajeDe, Seccion } from './comun'
 
 const { Text } = Typography
@@ -12,7 +13,7 @@ const { Text } = Typography
 type Metodo = 'ia' | 'manual'
 
 interface Fila {
-  id: number; caso: string | null; fecha: string | null; paciente: string; veterinario: string | null
+  id: number; caso: string | null; fecha: string | null; paciente: string; paciente_id: number; veterinario: string | null
   total_s: number | null; grabacion_s: number | null; transcripcion_s: number | null; extraccion_s: number | null
   revision_s: number | null; guardado_s: number | null; latencia_ia_s: number | null
 }
@@ -40,6 +41,7 @@ export default function TiemposMetodoPanel({ metodo }: { metodo: Metodo }) {
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [conSinCaso, setConSinCaso] = useState(false)
+  const [moviendo, setMoviendo] = useState<Fila | null>(null)
   const esIA = metodo === 'ia'
 
   const cargar = useCallback(() => {
@@ -114,6 +116,15 @@ export default function TiemposMetodoPanel({ metodo }: { metodo: Metodo }) {
         />
       ),
     },
+    {
+      title: 'Mascota', dataIndex: 'paciente',
+      render: (nombre: string, f) => (
+        <Flex align="center" gap={6}>
+          <span>{nombre}</span>
+          <Button type="link" size="small" onClick={() => setMoviendo(f)}>Mover</Button>
+        </Flex>
+      ),
+    },
     { title: 'Fecha', dataIndex: 'fecha', render: (f: string | null) => fechaCorta(f) },
     { title: 'Veterinario', dataIndex: 'veterinario', render: (v: string | null) => v ?? '—' },
     ...(esIA ? [
@@ -141,6 +152,11 @@ export default function TiemposMetodoPanel({ metodo }: { metodo: Metodo }) {
   return (
     <Flex vertical gap={16}>
       {error && <Alert type="error" showIcon title={error} closable onClose={() => setError(null)} />}
+
+      {moviendo && (
+        <MoverConsulta consulta={moviendo} onCerrar={() => setMoviendo(null)}
+          onMovida={() => { setMoviendo(null); cargar() }} />
+      )}
 
       <Row gutter={[12, 12]}>
         {kpi('Mediciones', String(d?.filas.length ?? 0), `${d?.casos.length ?? 0} de ${CASOS_MEDICION.length} casos`)}
