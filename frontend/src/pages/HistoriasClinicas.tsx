@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
-import { Alert, Badge, Button, Flex, Grid, Segmented, Select, Skeleton, Tabs, Typography, theme } from 'antd'
+import { Alert, Button, Flex, Grid, Segmented, Select, Skeleton, Space, Typography, theme } from 'antd'
 import {
-  CheckCircleFilled,
+
   FileTextOutlined, MedicineBoxOutlined, SaveOutlined,
+  DownloadOutlined, WhatsAppOutlined,
 } from '@ant-design/icons'
 import { BRAND } from '@src/core/color'
 import { generarPDF } from '../utils/pdfGenerator'
@@ -12,7 +13,6 @@ import { useConfirmar } from '../components/Confirmar'
 import { useToast } from '../components/Toast'
 import VoiceTextProcessor from '../components/VoiceTextProcessor'
 import DocumentosPaciente from '../components/DocumentosPaciente'
-import SeccionesConsulta from '../components/consulta/Secciones'
 import FormularioVolki from '../components/consulta/FormularioVolki'
 import ColumnaPaciente from '../components/consulta/ColumnaPaciente'
 import Disposicion from '../components/consulta/Disposicion'
@@ -26,10 +26,11 @@ import Cronometro from '../components/consulta/Cronometro'
 import type { Resaltado } from '../components/consulta/campos'
 import type { MedicamentoInventario } from '../components/consulta/ListaTratamientos'
 import type { VacunaCatalogo } from '../components/consulta/ListaVacunas'
+import { descargarPDF, enviarReceta } from '../components/recetas/pdfReceta'
 import {
-  DESTINO_VOLKI, FIELD_TO_SECTION, agregarSinUbicar, FORM_VACIO, SECCIONES,
+  DESTINO_VOLKI, agregarSinUbicar, FORM_VACIO,
   armarPayloadConsulta, claveBorrador, contarCamposLlenos,
-  describirCuando, esReciente, fechaPeru, formFromHistoria, formularioVacio, hoyISOPeru,
+  describirCuando, esReciente, fechaPeru, formFromHistoria, formularioVacio, hoyISOPeru, textoDuracion,
   leerBorrador, mezclarDatosIA, ordenarHistorias,
 } from '@src/utils/historiaClinica'
 import type {
@@ -68,6 +69,7 @@ export default function HistoriasClinicas() {
   // Columna derecha: quién es el responsable y los próximos turnos del paciente
   const [responsable, setResponsable] = useState<FichaResponsable | null>(null)
   const [turnos, setTurnos] = useState<TurnoPaciente[]>([])
+  const [whatsapp, setWhatsapp] = useState<string | null>(null)
   const [historias, setHistorias] = useState<Historia[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -92,7 +94,6 @@ export default function HistoriasClinicas() {
   const [errForm, setErrForm] = useState<string | null>(null)
   // «Atendió el doctor» falta: el aviso sale junto al selector, no al pie
   const [errDoctor, setErrDoctor] = useState(false)
-  const [seccionActiva, setSeccionActiva] = useState('s1')
   // Cómo se llena la consulta NUEVA: se elige antes de empezar (null = aún no
   // eligió) y de ahí salen el método guardado y el momento en que arranca el
   // cronómetro. El formulario es el mismo en los dos; solo cambia el método.
@@ -102,13 +103,9 @@ export default function HistoriasClinicas() {
   const [inicioMs, setInicioMs] = useState<number | null>(
     () => (borrador && esReciente(borrador.guardadoEn) ? Date.now() : null),
   )
-  // Consulta nueva = formulario de una sola página con los campos de la
-  // réplica; corregir una guardada muestra todos sus campos, por pestañas.
+  // Consulta nueva y corrección usan el mismo formulario (el de Volki, una sola página)
   const reducido = editandoId === null
   const mostrarFormulario = !reducido || modo !== null
-  const seccionVisible = reducido ? 'todas' : seccionActiva
-  // Secciones donde la IA dejó algo por revisar (punto naranja en la pestaña)
-  const [seccionesConAviso, setSeccionesConAviso] = useState<Set<string>>(() => new Set())
 
   // ── IA / voz
   const [transcripcionIA, setTranscripcionIA] = useState('')
@@ -153,9 +150,32 @@ export default function HistoriasClinicas() {
   useEffect(() => {
     if (!paciente?.cliente_id) return
     api.get(`/api/clientes/${paciente.cliente_id}`)
-      .then((c: FichaResponsable) => setResponsable({ id: c.id, nombre: c.nombre, telefono: c.telefono }))
+      .then((c: FichaResponsable & { whatsapp?: string | null }) => {
+        setResponsable({ id: c.id, nombre: c.nombre, telefono: c.telefono })
+        setWhatsapp(c.whatsapp ?? null)
+      })
       .catch(() => setResponsable(null))
   }, [paciente?.cliente_id])
+
+  // «Enviar» y «Descargar» de la receta: salen de lo que está escrito en Rp./ ahora mismo
+  const hayRp = form.tratamiento_items.some(i => i.medicamento.trim())
+  const sacarRp = (accion: 'enviar' | 'descargar') => {
+    const receta = {
+      id: 0,
+      fecha: form.fecha.slice(0, 10) || hoyISOPeru(),
+      indicaciones: form.indicaciones.trim() || null,
+      items: form.tratamiento_items.filter(i => i.medicamento.trim()).map(i => ({
+        medicamento: i.medicamento, dosis: i.dosis ?? '', via: i.via ?? '',
+        frecuencia: i.frecuencia ?? '', duracion: textoDuracion(i),
+      })),
+    }
+    const mascota = paciente ?? undefined
+    const dueno = responsable
+      ? { nombre: responsable.nombre, telefono: responsable.telefono ?? undefined, whatsapp }
+      : undefined
+    if (accion === 'descargar') descargarPDF(mascota, dueno, receta)
+    else enviarReceta(mascota, dueno, receta, toast)
+  }
 
   // Próximos turnos. Se vuelven a pedir al guardar una consulta, porque un
   // «próximo control» agenda un turno solo.
@@ -267,8 +287,6 @@ export default function HistoriasClinicas() {
     setDatosIA(null)
     setSinUbicar([])
     setInferenciasBrut({})
-    setSeccionActiva('s1')
-    setSeccionesConAviso(new Set())
     setVetId('')
     setAvisoBorrador(null)
     // La siguiente consulta vuelve a la elección y su cronómetro parte de cero
@@ -337,7 +355,6 @@ export default function HistoriasClinicas() {
     // Al corregir, se mantiene el doctor que ya figuraba
     setVetId(h.veterinario_id ? String(h.veterinario_id) : '')
     setHighlights({})
-    setSeccionActiva('s1')
     // El que se desplaza es el panel central de la disposición, no la página
     document.querySelector('[data-disposicion="central"]')?.scrollTo({ top: 0, behavior: 'smooth' })
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -372,12 +389,11 @@ export default function HistoriasClinicas() {
 
   // ── Volcar datos de IA al formulario
   const applyIA = (datos: DatosIA, inferencias: Record<string, string>, alertasRango: Record<string, unknown> = {}) => {
-    // En una consulta nueva lo que Volki no tiene no se pierde: va, con su etiqueta,
+    // Lo que Volki no tiene no se pierde: va, con su etiqueta,
     // a la casilla que sí existe (ver DESTINO_VOLKI), y el resaltado va a esa casilla.
-    const soloVolki = reducido
-    const destino = (campo: string) => (soloVolki ? (DESTINO_VOLKI[campo] ?? campo) : campo)
+    const destino = (campo: string) => DESTINO_VOLKI[campo] ?? campo
 
-    setForm(prev => mezclarDatosIA(prev, datos, medicamentos, soloVolki))
+    setForm(prev => mezclarDatosIA(prev, datos, medicamentos, true))
     setSenalIA(n => n + 1)
 
     // Resaltados: "explicito" → "ok", "inferido" → "inferido"; el más grave gana si
@@ -394,17 +410,6 @@ export default function HistoriasClinicas() {
     for (const campo of Object.keys(alertasRango || {})) poner(campo, 'alerta')
     setHighlights(hl)
 
-    // Marcar las secciones con inferidos o alertas de rango y llevar al doctor
-    // a la primera: con pestañas no basta con "abrirlas", hay que ir.
-    const porRevisar = new Set<string>()
-    for (const [campo, tipo] of Object.entries(hl))
-      if ((tipo === 'inferido' || tipo === 'alerta') && FIELD_TO_SECTION[campo])
-        porRevisar.add(FIELD_TO_SECTION[campo])
-    setSeccionesConAviso(porRevisar)
-    if (porRevisar.size > 0) {
-      const primera = SECCIONES.find(sec => porRevisar.has(sec.id))
-      if (primera) setSeccionActiva(primera.id)
-    }
   }
 
   // ── Guardar
@@ -413,6 +418,10 @@ export default function HistoriasClinicas() {
     // Una consulta nueva sin nada escrito no se guarda: quedaría con su tiempo y ensuciaría las mediciones
     if (!editandoId && formularioVacio(form)) {
       setErrForm('La consulta está vacía. Escribe o dicta algo antes de guardar.')
+      return
+    }
+    if (reducido && !form.motivo_consulta.trim()) {
+      setErrForm('Completa el campo «Motivo».')
       return
     }
     if (llenaRecepcion && !vetId) {
@@ -466,23 +475,6 @@ export default function HistoriasClinicas() {
       setGuardando(false)
     }
   }
-
-  // Secciones con algo escrito: la pestaña lo muestra para saber de un vistazo
-  // qué falta, sin tener que entrar a cada una.
-  const seccionesLlenas = (() => {
-    const llenas = new Set<string>()
-    for (const [campo, valor] of Object.entries(form)) {
-      if (!valor || (Array.isArray(valor) && valor.length === 0)) continue
-      const sec = FIELD_TO_SECTION[campo]
-      if (sec) llenas.add(sec)
-    }
-    // Los que no están en el mapa campo→sección
-    if ((form.tratamiento_items?.length || form.vacunas_items?.length ||
-         form.proxima_cita)) llenas.add('s5')
-    if (form.examen_particular &&
-        Object.values(form.examen_particular).some(x => x.estado || x.detalle)) llenas.add('s3')
-    return llenas
-  })()
 
   // ── Contador de inferidos pendientes
   const numInferidos = Object.values(highlights).filter(v => v === 'inferido').length
@@ -562,7 +554,7 @@ export default function HistoriasClinicas() {
               {/* Solo en «Dictar» (o al corregir una consulta). En «Escribir» no hay voz. */}
               {(modo === 'ia' || !reducido) && (
                 <VoiceTextProcessor
-                  soloVolki={reducido}
+                  soloVolki
                   onResult={({ datos, inferencias, alertas_rango, transcripcion, sin_ubicar, etapas }: {
                     datos: DatosIA
                     inferencias: Record<string, string>
@@ -706,8 +698,7 @@ export default function HistoriasClinicas() {
                   </Typography.Text>
                 )}
 
-                {/* Consulta nueva: el formulario de Volki, una sola página */}
-                {reducido && modo !== null && (
+                {mostrarFormulario && (
                   <FormularioVolki
                     form={form} resaltados={highlights}
                     set={setCampo} setEop={setEop} setLibreDemanda={setLibreDemanda}
@@ -715,39 +706,15 @@ export default function HistoriasClinicas() {
                     setVacunas={v => setLista('vacunas_items', v)} catalogoVacunas={catalogoVacunas}
                     especie={paciente?.especie}
                     medicamentos={medicamentos} productos={productos} senalIA={senalIA}
+                    accionesRp={(
+                      <Space>
+                        <Button size="small" icon={<WhatsAppOutlined />} disabled={!hayRp} onClick={() => sacarRp('enviar')}>Enviar</Button>
+                        <Button size="small" icon={<DownloadOutlined />} disabled={!hayRp} onClick={() => sacarRp('descargar')}>Descargar</Button>
+                      </Space>
+                    )}
                   >
                     {pie}
                   </FormularioVolki>
-                )}
-
-                {/* Corregir una consulta guardada: todos sus campos, por pestañas */}
-                {!reducido && (
-                  <>
-                    <Tabs
-                      activeKey={seccionActiva} onChange={setSeccionActiva}
-                      size={movil ? 'large' : 'middle'} style={{ marginBottom: -8 }}
-                      items={SECCIONES.map(sec => ({
-                        key: sec.id,
-                        label: (
-                          <Flex align="center" gap={6}>
-                            <span>{sec.num}. {sec.corto}</span>
-                            {seccionesLlenas.has(sec.id) && <CheckCircleFilled style={{ color: BRAND.primary, fontSize: 12 }} />}
-                            {/* Punto de aviso: la IA dejó algo por revisar en esa sección */}
-                            {seccionesConAviso.has(sec.id) && <Badge status="warning" />}
-                          </Flex>
-                        ),
-                      }))}
-                    />
-                    <SeccionesConsulta
-                      activa={seccionVisible}
-                      form={form} resaltados={highlights}
-                      set={setCampo} setEop={setEop} setLista={setLista}
-                      setLibreDemanda={setLibreDemanda} setProductosAplicados={setProductosAplicados}
-                      medicamentos={medicamentos} productos={productos} catalogoVacunas={catalogoVacunas}
-                      especie={paciente?.especie}
-                    />
-                    {pie}
-                  </>
                 )}
               </Flex>
             </Flex>

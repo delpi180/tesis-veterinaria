@@ -47,6 +47,12 @@ describe('calcularTotales', () => {
     expect(r.total).toBe(30)
   })
 
+  it('descuenta cada línea y después aplica el descuento general', () => {
+    const r = calcularTotales([{ precio: 50, cantidad: 2, descuento: 10 }, { precio: 10, cantidad: 1 }], 10)
+    expect(r.subtotal).toBe(100)
+    expect(r.total).toBe(90)
+  })
+
   it('un carrito vacío vale cero', () => {
     expect(calcularTotales([]).total).toBe(0)
     expect(calcularTotales(undefined).total).toBe(0)

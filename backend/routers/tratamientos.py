@@ -11,6 +11,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
@@ -36,7 +37,7 @@ def _salida(t: Tratamiento, hoy: date, sin_control_ids: set[int],
         "especie": pac.especie if pac else None,
         "cliente_id": pac.cliente_id if pac else None,
         "propietario": pac.cliente.nombre if pac and pac.cliente else None,
-        "telefono": pac.cliente.telefono if pac and pac.cliente else None,
+        "telefono": pac.cliente.numero_whatsapp if pac and pac.cliente else None,
         "historia_id": t.historia_id,
         "medicamento": t.medicamento,
         # Del inventario: para avisar al recetar si está vencido o agotado, y
@@ -74,11 +75,11 @@ def _entregados(db: Session, tratamientos: list[Tratamiento]) -> set[int]:
         return set()
 
     filas = (
-        db.query(Venta.paciente_id, VentaItem.producto_id, Venta.fecha)
+        db.query(func.coalesce(VentaItem.paciente_id, Venta.paciente_id), VentaItem.producto_id, Venta.fecha)
         .join(VentaItem, VentaItem.venta_id == Venta.id)
         .filter(
             Venta.anulada.is_(False),
-            Venta.paciente_id.in_({t.paciente_id for t in con_producto}),
+            func.coalesce(VentaItem.paciente_id, Venta.paciente_id).in_({t.paciente_id for t in con_producto}),
             VentaItem.producto_id.in_({t.producto_id for t in con_producto}),
         )
         .all()

@@ -46,7 +46,7 @@ const SECCION_CLINICA: Item[] = [
 
 const SECCION_ADMIN: Item[] = [
   { label: 'Inventario', to: '/inventario', icon: <InboxOutlined />,        admin: true },
-  { label: 'Servicios',  to: '/servicios',  icon: <ToolOutlined />,         admin: true },
+  { label: 'Productos',  to: '/productos',  icon: <ToolOutlined />,         admin: true },
   { label: 'Ventas',     to: '/ventas',     icon: <ShoppingCartOutlined />, admin: true },
   { label: 'Caja',       to: '/caja',       icon: <WalletOutlined />,       admin: true },
   { label: 'Recordatorios', to: '/recordatorios', icon: <BellOutlined />,    admin: true },

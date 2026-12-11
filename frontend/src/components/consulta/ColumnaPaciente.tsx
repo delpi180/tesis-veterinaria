@@ -27,6 +27,13 @@ export interface FichaPaciente {
   microchip?: string | null
   alergias?: string | null
   condiciones_cronicas?: string | null
+  estado?: 'activo' | 'inactivo' | 'fallecido'
+  numero_ficha?: string | null
+  tamano?: string | null
+  pelaje?: string | null
+  grupo_sanguineo?: string | null
+  caracter?: string | null
+  observaciones?: string | null
   cliente_id?: number
   /** Cuándo y quién registró la ficha (el servidor los manda desde la migración de Volki). */
   creado_en?: string | null
@@ -117,11 +124,19 @@ export default function ColumnaPaciente({
                   ? `${paciente.sexo === 'hembra' ? 'Hembra' : 'Macho'}${paciente.esterilizado ? ' · esterilizado' : ''}`
                   : '—',
               },
-              ...(paciente.color ? [{ key: 'color', label: 'Color', children: paciente.color }] : []),
-              ...(paciente.microchip ? [{ key: 'chip', label: 'Microchip', children: paciente.microchip }] : []),
+              // Solo lo que está llenado, en el orden del formulario
+              ...([
+                ['Color', paciente.color], ['Pelaje', paciente.pelaje], ['Tamaño', paciente.tamano],
+                ['N° de ficha', paciente.numero_ficha], ['N° de chip', paciente.microchip],
+                ['Grupo sanguíneo', paciente.grupo_sanguineo], ['Carácter', paciente.caracter],
+                ['Observaciones', paciente.observaciones],
+              ] as const).filter(([, v]) => v).map(([label, v]) => ({ key: label, label, children: v })),
               { key: 'peso', label: 'Último peso', children: peso ? `${peso.kg} kg · ${peso.fecha}` : '—' },
             ]}
           />
+          {paciente.estado && paciente.estado !== 'activo' && (
+            <Tag style={{ alignSelf: 'flex-start', margin: 0 }}>{paciente.estado === 'fallecido' ? 'Fallecido' : 'Inactivo'}</Tag>
+          )}
           {paciente.alergias && <Alert type="warning" showIcon title={`Alergias: ${paciente.alergias}`} />}
           {paciente.condiciones_cronicas && (
             <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 13 }}>

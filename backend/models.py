@@ -53,6 +53,16 @@ class Cliente(Base):
     nombre    = Column(String(100), nullable=False)
     telefono  = Column(String(20))
     direccion = Column(String(200))
+    # `nombre` guarda el nombre completo; `apellido` permite separarlo en el formulario
+    apellido      = Column(String(100))
+    ciudad        = Column(String(80))
+    whatsapp      = Column(String(20))
+    email         = Column(String(120))
+    observaciones = Column(Text)
+
+    @property
+    def numero_whatsapp(self):
+        return self.whatsapp or self.telefono
 
     pacientes = relationship(
         "Paciente",
@@ -83,6 +93,15 @@ class Paciente(Base):
     color               = Column(String(60))
     alergias            = Column(Text)          # alertas clínicas destacadas
     condiciones_cronicas = Column(Text)
+
+    # Campos de la ficha igual a Volki (docs/VOLKI_CAMPOS.md)
+    estado          = Column(String(15), nullable=False, default="activo", server_default="activo")  # activo | inactivo | fallecido
+    numero_ficha    = Column(String(30))
+    tamano          = Column(String(20))
+    pelaje          = Column(String(20))
+    grupo_sanguineo = Column(String(30))
+    caracter        = Column(String(100))
+    observaciones   = Column(Text)
 
     # Estado de la mascota: activa o ya no se atiende (lo cambia una persona,
     # el sistema no marca a nadie por su cuenta).
@@ -246,7 +265,7 @@ class RegistroClinico(Base):
 
     id          = Column(Integer, primary_key=True)
     paciente_id = Column(Integer, ForeignKey("pacientes.id"), nullable=False)
-    tipo        = Column(String(20), nullable=False)   # antiparasitario | estetica | complementario
+    tipo        = Column(String(20), nullable=False)   # antiparasitario | estetica | complementario | vacuna | peso
     fecha       = Column(Date, nullable=False, default=lambda: hoy_peru())
     # Cuándo toca la siguiente. Desparasitar es lo más recurrente de una
     # clínica y era lo único del sistema sin fecha de vencimiento: quedaba
@@ -254,6 +273,12 @@ class RegistroClinico(Base):
     proxima_fecha = Column(Date)
     producto    = Column(String(200))                  # producto aplicado / servicio realizado
     notas       = Column(Text)
+    cantidad            = Column(Numeric(8, 2))   # cantidad aplicada (vacuna, antiparasitario)
+    lote                = Column(String(60))      # solo vacunas
+    validez_dias        = Column(Integer)         # de aquí sale proxima_fecha
+    peso_kg             = Column(Numeric(5, 2))   # solo tipo 'peso'
+    laboratorio         = Column(String(120))
+    productos_aplicados = Column(JSONB)           # [{producto_id, nombre, cantidad}]
     registrado_por = Column(String(50))
     creado_en   = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
@@ -309,6 +334,7 @@ class HistoriaClinica(Base):
     alimentacion_cantidad_gr = Column(Integer)
     alimentacion_veces_dia   = Column(Integer)
     alimentacion_libre_demanda = Column(Boolean)
+    alimentacion_observaciones = Column(Text)
     antecedentes             = Column(Text)
     tipo_consulta            = Column(String(50))
 
@@ -317,11 +343,12 @@ class HistoriaClinica(Base):
     peso_kg                 = Column(Numeric(5, 2))
     frecuencia_cardiaca     = Column(Integer)
     frecuencia_respiratoria = Column(Integer)
-    condicion_corporal      = Column(Integer)
-    mucosas                 = Column(String(50))
+    condicion_corporal      = Column(String(100))
+    mucosas                 = Column(String(100))
     tllc                    = Column(String(50))
     estado_sensorio         = Column(String(50))
-    hidratacion             = Column(String(50))
+    hidratacion             = Column(Text)
+    hidratacion_estado      = Column(String(15))   # normal | alterado | no_evaluado
     pulso                   = Column(String(50))
     linfonodulos            = Column(Text)
 
@@ -384,6 +411,8 @@ class Cita(Base):
     motivo      = Column(String(200))
     estado      = Column(String(20), default="pendiente")
     notas       = Column(Text)
+    color       = Column(String(20))
+    fecha_fin   = Column(DateTime(timezone=True))   # hora de fin del turno
     creado_en   = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     # Trazabilidad: quién agendó el turno y quién hizo el último cambio (usuario.usuario)
@@ -425,7 +454,7 @@ class Cita(Base):
 
     @property
     def telefono(self):
-        return self.paciente.cliente.telefono if self.paciente and self.paciente.cliente else None
+        return self.paciente.cliente.numero_whatsapp if self.paciente and self.paciente.cliente else None
 
 
 class ErrorRegistrado(Base):
@@ -593,7 +622,7 @@ class Producto(Base):
     __tablename__ = "productos"
 
     id           = Column(Integer, primary_key=True)
-    codigo       = Column(String(20), unique=True, index=True)  # SKU autogenerado: MED-0001
+    codigo       = Column(String(40), unique=True, index=True)  # código interno; si falta: MED-0001
     nombre       = Column(String(150), nullable=False)
     descripcion  = Column(Text)
     categoria    = Column(String(50))          # comida / accesorio / medicamento
@@ -619,6 +648,12 @@ class Producto(Base):
     fecha_vencimiento = Column(Date)          # null = no aplica (accesorios, comida sin fecha)
     lote              = Column(String(50))
 
+    codigo_barras = Column(String(60))
+    costo         = Column(Numeric(10, 2))      # costo de compra por unidad
+    iva_pct       = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")
+    etiquetas     = Column(JSONB)
+    instrucciones = Column(Text)                # instrucciones de uso
+
 
 class Servicio(Base):
     __tablename__ = "servicios"
@@ -631,12 +666,26 @@ class Servicio(Base):
     activo          = Column(Boolean, default=True)
     creado_en       = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+    # varios | estetica | procedimiento | complementario
+    tipo                = Column(String(20), nullable=False, default="varios", server_default="varios")
+    codigo              = Column(String(40))
+    etiquetas           = Column(JSONB)
+    iva_pct             = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")
+    instrucciones       = Column(Text)
+    tipo_complementario = Column(String(80))
+    laboratorio         = Column(String(120))
+    tipo_muestra        = Column(String(80))
+    metodo_analisis     = Column(String(120))
+    costo               = Column(Numeric(10, 2))
+
 
 class Venta(Base):
     __tablename__ = "ventas"
 
     id            = Column(Integer, primary_key=True)
-    cliente_id    = Column(Integer, ForeignKey("clientes.id"), nullable=False)
+    cliente_id    = Column(Integer, ForeignKey("clientes.id"), nullable=True)   # null = venta anónima
+    # Lo cobrado al vender; null = se cobró todo. El resto es deuda y se cancela en `pagos`.
+    pago_inicial  = Column(Numeric(10, 2))
     # Para cuál de sus mascotas. Opcional: la comida y los accesorios son del
     # dueño, no de un animal. Cuando se indica, la entrega del medicamento
     # queda atada al tratamiento y se puede saber quién no pasó a recogerlo.
@@ -675,6 +724,48 @@ class Venta(Base):
     def paciente_nombre(self):
         return self.paciente.nombre if self.paciente else None
     items   = relationship("VentaItem", back_populates="venta", cascade="all, delete-orphan")
+    pagos   = relationship("PagoVenta", cascade="all, delete-orphan", order_by="PagoVenta.fecha")
+
+    @property
+    def cobrado_al_vender(self) -> float:
+        return float(self.total if self.pago_inicial is None else self.pago_inicial)
+
+    @property
+    def monto_adeudado(self) -> float:
+        if self.anulada:
+            return 0.0
+        return round(float(self.total) - self.cobrado_al_vender - sum(float(p.monto) for p in self.pagos), 2)
+
+
+class PagoVenta(Base):
+    """Abono posterior de una venta que quedó debiendo."""
+    __tablename__ = "pagos_venta"
+
+    id             = Column(Integer, primary_key=True)
+    venta_id       = Column(Integer, ForeignKey("ventas.id", ondelete="CASCADE"), nullable=False, index=True)
+    monto          = Column(Numeric(10, 2), nullable=False)
+    metodo_pago    = Column(String(20), nullable=False)
+    fecha          = Column(DateTime(timezone=True), nullable=False, index=True,
+                            default=lambda: datetime.now(timezone.utc))
+    registrado_por = Column(String(50))
+
+
+class VentaBorrador(Base):
+    """Venta a medio armar. Aparte de `ventas` para que no toque stock, caja ni reportes."""
+    __tablename__ = "ventas_borrador"
+
+    id             = Column(Integer, primary_key=True)
+    cliente_id     = Column(Integer, ForeignKey("clientes.id", ondelete="SET NULL"))
+    total          = Column(Numeric(10, 2), nullable=False, default=0, server_default="0")
+    datos          = Column(JSONB, nullable=False)
+    creado_por     = Column(String(50))
+    actualizado_en = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    cliente = relationship("Cliente")
+
+    @property
+    def cliente_nombre(self):
+        return self.cliente.nombre if self.cliente else None
 
 
 class CierreCaja(Base):
@@ -731,7 +822,10 @@ class VentaItem(Base):
     descripcion     = Column(String(200))  # snapshot del nombre (producto o servicio)
     cantidad        = Column(Integer, nullable=False)
     precio_unitario = Column(Numeric(10, 2), nullable=False)  # precio al momento de la venta
+    descuento_pct   = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")
+    paciente_id     = Column(Integer, ForeignKey("pacientes.id", ondelete="SET NULL"))
 
+    paciente = relationship("Paciente")
     venta    = relationship("Venta", back_populates="items")
     producto = relationship("Producto")
     servicio = relationship("Servicio")

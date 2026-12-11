@@ -22,6 +22,14 @@ export interface ItemTratamiento {
   duracion_dias?: string | number | null
   /** Texto libre de antes: se conserva tal cual, no se reescribe al editar. */
   duracion?: string
+  /** Frecuencia y duración como en Volki: número + unidad. `frecuencia` y
+   *  `duracion_dias` se calculan de aquí, que es lo que usa el seguimiento. */
+  frecuencia_valor?: string | number | null
+  frecuencia_unidad?: string
+  duracion_valor?: string | number | null
+  duracion_unidad?: string
+  /** «Tratamiento crónico»: no tiene fecha de fin. */
+  cronico?: boolean
   /** Fragmento que oyó el dictado para esta línea. */
   dicho?: string
 }
@@ -45,10 +53,12 @@ export const CAMPOS_TEXTO = [
   'fecha',
   'motivo_consulta', 'tiempo_evolucion', 'derivado_por',
   'detalle', 'alimentacion_tipo', 'alimentacion_cantidad_gr', 'alimentacion_veces_dia',
+  'alimentacion_observaciones',
   'antecedentes', 'tipo_consulta',
   'temperatura_c', 'peso_kg', 'frecuencia_cardiaca',
   'frecuencia_respiratoria', 'condicion_corporal',
   'mucosas', 'tllc', 'estado_sensorio', 'hidratacion',
+  'hidratacion_estado',
   'pulso', 'linfonodulos',
   'diagnostico_presuntivo', 'diagnosticos_diferenciales',
   'diagnostico_definitivo',
@@ -72,6 +82,9 @@ export type DatosIA = Partial<Record<CampoTexto, string | number | null>> & {
   examen_particular?: Record<string, string | Partial<EstadoSistema> | null> | null
   tratamiento_items?: Partial<ItemTratamiento>[] | null
   vacunas_items?: Partial<ItemVacuna>[] | null
+  /** Normal / Anormal de cada sistema que el dictado describió. */
+  examen_estado?: Record<string, string | null> | null
+  alimentacion_libre_demanda?: boolean | null
 }
 
 /** Consulta tal como la devuelve el servidor (ver `HistoriaClinicaOut` en schemas.py). */
@@ -91,19 +104,58 @@ export interface BorradorGuardado { form: FormConsulta; guardadoEn: string | nul
 
 // ── Catálogos ───────────────────────────────────────────────────────────────
 
+// Los once sistemas de Volki, en su orden. Las claves antiguas se mantienen
+// (tegumentario = Piel, musculoesqueletico = Sistema locomotor) para que lo ya
+// guardado y lo que devuelve la IA sigan sirviendo.
 export const SISTEMAS_EOP = [
-  'tegumentario', 'cardiovascular', 'respiratorio', 'digestivo',
-  'urinario', 'reproductor', 'nervioso', 'musculoesqueletico',
-  'linfatico', 'sentidos', 'endocrino',
+  'tegumentario', 'ojos', 'oidos', 'digestivo', 'cardiovascular', 'respiratorio',
+  'urinario', 'nervioso', 'linfatico', 'musculoesqueletico', 'reproductor',
 ]
+/** Para leer consultas anteriores: incluye los sistemas que ya no se piden. */
+export const SISTEMAS_VER = [...SISTEMAS_EOP, 'sentidos', 'endocrino']
 export const SISTEMA_LABELS: Record<string, string> = {
-  tegumentario: 'Tegumentario', cardiovascular: 'Cardiovascular',
-  respiratorio: 'Respiratorio', digestivo: 'Digestivo',
-  urinario: 'Urinario', reproductor: 'Reproductor',
-  nervioso: 'Nervioso', musculoesqueletico: 'Músculo-esquelético',
-  linfatico: 'Linfático', sentidos: 'Sentidos especiales',
-  endocrino: 'Endocrino',
+  tegumentario: 'Piel', ojos: 'Ojos', oidos: 'Oídos', digestivo: 'Sistema digestivo',
+  cardiovascular: 'Sistema cardiovascular', respiratorio: 'Sistema respiratorio',
+  urinario: 'Sistema urinario', nervioso: 'Sistema nervioso', linfatico: 'Sistema linfático',
+  musculoesqueletico: 'Sistema locomotor', reproductor: 'Sistema reproductor',
+  sentidos: 'Sentidos especiales', endocrino: 'Endocrino',
 }
+
+export const TIPOS_ALIMENTACION = ['Casero', 'Balanceado', 'Mixto']
+export const UNIDADES_FRECUENCIA = ['horas', 'días', 'semanas', 'meses']
+export const UNIDADES_DURACION = ['días', 'semanas', 'meses']
+const DIAS_POR_UNIDAD: Record<string, number> = { 'días': 1, semanas: 7, meses: 30 }
+
+/** Cambios de una línea del Rp. al escribir la frecuencia. */
+export function conFrecuencia(valor: string, unidad = 'horas'): Partial<ItemTratamiento> {
+  return {
+    frecuencia_valor: valor, frecuencia_unidad: unidad,
+    frecuencia: Number(valor) > 0 ? `cada ${Number(valor)} ${unidad}` : '',
+  }
+}
+
+/** Cambios de una línea del Rp. al escribir la duración. */
+export function conDuracion(valor: string, unidad = 'días'): Partial<ItemTratamiento> {
+  return {
+    duracion_valor: valor, duracion_unidad: unidad,
+    duracion_dias: Number(valor) > 0 ? Math.round(Number(valor) * (DIAS_POR_UNIDAD[unidad] ?? 1)) : '',
+  }
+}
+
+/** «cada 8 horas», «c/12h» → número y unidad. Lo que no sea claro se queda como texto. */
+export function leerFrecuencia(texto?: string | null): { valor: string; unidad: string } | null {
+  const m = /^\s*(?:cada|c\s*\/)\s*(\d{1,3})\s*(h|hs|hrs?|horas?|d[ií]as?|semanas?|mes(?:es)?)\s*\.?\s*$/i.exec(texto || '')
+  if (!m) return null
+  const u = m[2].toLowerCase()
+  return { valor: m[1], unidad: u.startsWith('h') ? 'horas' : u.startsWith('d') ? 'días' : u.startsWith('s') ? 'semanas' : 'meses' }
+}
+
+/** Texto antiguo o dictado («rosadas», 'leve_5') tal como se lee en una casilla de texto. */
+export const textoDe = (campo: string, valor: string) => OPT[campo]?.find(o => o.v === valor)?.l ?? valor
+
+/** La condición corporal antigua era un número del 1 al 9. */
+export const textoCondicion = (v?: string | number | null) =>
+  v && /^[1-9]$/.test(String(v)) ? `${v}/9` : (v || null)
 
 export const OPT: Record<string, OpcionCatalogo[]> = {
   tipo_consulta: [
@@ -266,6 +318,7 @@ export const FORM_VACIO: FormConsulta = {
   motivo_consulta: '', tiempo_evolucion: '', derivado_por: '',
   detalle: '', alimentacion_tipo: '', alimentacion_cantidad_gr: '', alimentacion_veces_dia: '',
   alimentacion_libre_demanda: false,
+  alimentacion_observaciones: '', hidratacion_estado: '',
   antecedentes: '', tipo_consulta: '',
   temperatura_c: '', peso_kg: '', frecuencia_cardiaca: '',
   frecuencia_respiratoria: '', condicion_corporal: '',
@@ -283,7 +336,7 @@ export const FORM_VACIO: FormConsulta = {
 
 const NUM_FIELDS = [
   'temperatura_c', 'peso_kg', 'frecuencia_cardiaca',
-  'frecuencia_respiratoria', 'condicion_corporal', 'alimentacion_cantidad_gr',
+  'frecuencia_respiratoria', 'alimentacion_cantidad_gr',
   'alimentacion_veces_dia',
 ]
 
@@ -510,6 +563,11 @@ export function buildPayload(formCompleto: FormConsulta, soloVolki = false) {
         // Lo escrito antes a mano se conserva tal cual: es lo que dice la
         // historia clínica de ese día y no se reescribe al editarla.
         duracion: i.duracion || null,
+        ...(Number(i.frecuencia_valor) > 0
+          ? { frecuencia_valor: Number(i.frecuencia_valor), frecuencia_unidad: i.frecuencia_unidad || 'horas' } : {}),
+        ...(Number(i.duracion_valor) > 0
+          ? { duracion_valor: Number(i.duracion_valor), duracion_unidad: i.duracion_unidad || 'días' } : {}),
+        ...(i.cronico ? { cronico: true, duracion_dias: null } : {}),
       }))
     : null
   // «A libre demanda» no tiene cantidad ni veces al día: no se guarda lo que haya quedado escrito
@@ -594,7 +652,8 @@ export function formFromHistoria(h: Historia): FormConsulta {
   }
   const ep = eopVacio()
   if (h.examen_particular && typeof h.examen_particular === 'object') {
-    for (const s of SISTEMAS_EOP) {
+    // Con los antiguos incluidos: al corregir no se pierde lo que ya no se pide
+    for (const s of SISTEMAS_VER) {
       const val = h.examen_particular[s]
       if (!val) continue
       ep[s] = typeof val === 'string'
@@ -603,11 +662,20 @@ export function formFromHistoria(h: Historia): FormConsulta {
     }
   }
   f.examen_particular = ep
+  // Los códigos de antes se leen como texto en las casillas de Volki
+  f.mucosas = textoDe('mucosas', f.mucosas)
+  if (OPT.hidratacion.some(o => o.v === f.hidratacion)) {
+    f.hidratacion_estado ||= f.hidratacion === 'normal' ? 'normal' : 'alterado'
+    f.hidratacion = textoDe('hidratacion', f.hidratacion)
+  }
   f.tratamiento_items = Array.isArray(h.tratamiento_items)
     ? h.tratamiento_items.map((i: ItemTratamiento) => ({
         medicamento: i.medicamento || '', producto_id: i.producto_id ?? null,
         dosis: i.dosis || '', via: i.via || '', frecuencia: i.frecuencia || '',
-        duracion_dias: i.duracion_dias ?? '', duracion: i.duracion || '' }))
+        duracion_dias: i.duracion_dias ?? '', duracion: i.duracion || '',
+        ...(i.frecuencia_valor ? { frecuencia_valor: i.frecuencia_valor, frecuencia_unidad: i.frecuencia_unidad } : {}),
+        ...(i.duracion_valor ? { duracion_valor: i.duracion_valor, duracion_unidad: i.duracion_unidad } : {}),
+        ...(i.cronico ? { cronico: true } : {}) }))
     : []
   f.vacunas_items = Array.isArray(h.vacunas_items)
     ? h.vacunas_items.map((i: ItemVacuna) => ({ vacuna: i.vacuna || '', lote: i.lote || '', proxima_dosis: i.proxima_dosis || '' }))
@@ -824,6 +892,65 @@ export function diasDeDuracion(texto?: string | null): string | null {
   return dias >= 1 && dias <= 365 ? String(dias) : null
 }
 
+/** Convierte los códigos de la IA a lo que se escribe en las casillas de Volki. Modifica `next`. */
+function adaptarCasillas(next: FormConsulta, prev: FormConsulta, datos: DatosIA): void {
+  if (datos.mucosas) next.mucosas = textoDe('mucosas', String(datos.mucosas))
+  const hid = datos.hidratacion ? String(datos.hidratacion) : ''
+  if (OPT.hidratacion.some(o => o.v === hid)) {
+    next.hidratacion = textoDe('hidratacion', hid)
+    next.hidratacion_estado = hid === 'normal' ? 'normal' : 'alterado'
+  }
+  const dicho = datos.alimentacion_tipo ? String(datos.alimentacion_tipo).trim() : ''
+  if (dicho) {
+    const n = normalizarTexto(dicho)
+    const balanceado = /balanceado|croqueta|concentrado|pienso/.test(n)
+    const casero = /caser|barf|crud|sobras|comida de casa/.test(n)
+    const tipo = /mixt/.test(n) || (balanceado && casero) ? 'Mixto' : balanceado ? 'Balanceado' : casero ? 'Casero' : ''
+    next.alimentacion_tipo = tipo || prev.alimentacion_tipo
+    // El detalle («balanceado premium») no cabe en la lista: va a las observaciones de alimentación
+    if (normalizarTexto(tipo) !== n)
+      next.alimentacion_observaciones = agregarLinea(next.alimentacion_observaciones, dicho, dicho)
+  }
+}
+
+/** La IA agrupa ojos y oídos en «sentidos» y tiene «endocrino»; Volki no. */
+function repartirSistemasAntiguos(ep: Record<string, EstadoSistema>, next: FormConsulta, datos: DatosIA): void {
+  const leer = (s: string) => {
+    const v = datos.examen_particular?.[s]
+    if (!v) return null
+    return typeof v === 'string' ? { estado: '', detalle: v } : { estado: v.estado || '', detalle: v.detalle || '' }
+  }
+  const sentidos = leer('sentidos')
+  if (sentidos) {
+    const n = normalizarTexto(sentidos.detalle)
+    const oidos = /oido|oreja|otic|otitis|auditiv|conducto|timpan|cerumen/.test(n)
+    const ojos = /ojo|ocular|ocu|conjuntiv|cornea|parpad|blefar|fluoresce|pupil|vista/.test(n)
+    for (const s of [...(ojos || !oidos ? ['ojos'] : []), ...(oidos ? ['oidos'] : [])])
+      ep[s] = { estado: sentidos.estado || ep[s]?.estado || '', detalle: sentidos.detalle || ep[s]?.detalle || '' }
+  }
+  const endocrino = leer('endocrino')
+  if (endocrino?.detalle)
+    next.observaciones = agregarLinea(next.observaciones, `Endocrino: ${endocrino.detalle}`, endocrino.detalle)
+}
+
+/** Una línea dictada pasa a las casillas del Rp. de Volki: sin «vía» y con números cuando son claros. */
+function aRpVolki(item: ItemTratamiento): ItemTratamiento {
+  const out = { ...item }
+  const via = (out.via ?? '').trim()
+  if (via) {
+    if (!normalizarTexto(out.dosis).includes(normalizarTexto(via)))
+      out.dosis = [out.dosis?.trim(), `vía ${via.replace(/^v[ií]a\s+/i, '')}`].filter(Boolean).join(', ')
+    out.via = ''
+  }
+  const f = leerFrecuencia(out.frecuencia)
+  if (f && !out.frecuencia_valor) { out.frecuencia_valor = f.valor; out.frecuencia_unidad = f.unidad }
+  if (out.duracion_dias && !out.duracion_valor) { out.duracion_valor = out.duracion_dias; out.duracion_unidad = 'días' }
+  // «De por vida», «crónico»… es la casilla «Tratamiento crónico»
+  if (/de por vida|cronic|permanente|indefinid/.test(normalizarTexto(`${out.duracion ?? ''} ${out.frecuencia ?? ''}`)))
+    out.cronico = true
+  return out
+}
+
 /** Vuelca lo que entendió la IA sobre el formulario actual, mezclando en vez
  *  de pisar lo que el doctor ya había escrito. `medicamentos` es el inventario:
  *  con él, lo dictado queda enlazado al producto y salen los avisos de stock
@@ -835,6 +962,16 @@ export function mezclarDatosIA(
   soloVolki = false,
 ): FormConsulta {
   const next: FormConsulta = { ...prev }
+  if (datos.alimentacion_libre_demanda === true) next.alimentacion_libre_demanda = true
+  // El hallazgo y su Normal/Anormal viajan separados: se juntan antes de mezclar
+  if (datos.examen_estado && datos.examen_particular) {
+    const juntos = { ...datos.examen_particular }
+    for (const [s, estado] of Object.entries(datos.examen_estado)) {
+      const v = juntos[s]
+      if (estado && typeof v === 'string') juntos[s] = { estado, detalle: v }
+    }
+    datos = { ...datos, examen_particular: juntos }
+  }
   for (const k of CAMPOS_TEXTO) {
     // En la consulta nueva solo se llenan los campos que tiene Volki
     if (soloVolki && (CAMPOS_FUERA_DE_VOLKI as string[]).includes(k)) continue
@@ -843,14 +980,20 @@ export function mezclarDatosIA(
     if (k === 'fecha') continue
     const val = datos[k]
     if (val === null || val === undefined) continue
-    if (k === 'proxima_cita') {
+    if (k === 'observaciones' || k === 'alimentacion_observaciones') {
+      // Se suman a lo que ya había: ahí también caen otros datos del dictado
+      next[k] = combinarTexto(prev[k] ?? '', String(val))
+    } else if (k === 'proxima_cita') {
       next[k] = toLocalDatetimeString(String(val))
     } else {
       next[k] = String(val)
     }
   }
   // Lo que Volki no tiene no se descarta: va con etiqueta a una casilla que sí existe
-  if (soloVolki) redirigirAVolki(next, prev, datos)
+  if (soloVolki) {
+    redirigirAVolki(next, prev, datos)
+    adaptarCasillas(next, prev, datos)
+  }
   // EOP (Examen objetivo particular por sistemas) - Mezcla inteligente en lugar de sobreescribir todo
   const ep: Record<string, EstadoSistema> = next.examen_particular
     ? Object.fromEntries(
@@ -866,6 +1009,7 @@ export function mezclarDatosIA(
         : { estado: val.estado || ep[s]?.estado || '', detalle: val.detalle || ep[s]?.detalle || '' }
     }
   }
+  if (soloVolki) repartirSistemasAntiguos(ep, next, datos)
   next.examen_particular = ep
 
   // Listas — Mezcla inteligente en lugar de sobreescribir todo
@@ -912,7 +1056,7 @@ export function mezclarDatosIA(
         })
       }
     })
-    next.tratamiento_items = mergedTx
+    next.tratamiento_items = soloVolki ? mergedTx.map(aRpVolki) : mergedTx
   }
 
   // Las vacunas se guardan como vacunas (con su próxima dosis) también en la consulta nueva:
@@ -961,4 +1105,23 @@ export function agregarSinUbicar(observaciones: string, terminos: string[]): str
   if (nuevos.length === 0) return actual
   const linea = `No ubicado por la IA: ${nuevos.join(', ')}.`
   return actual.trim() === '' ? linea : `${actual.trim()}\n${linea}`
+}
+
+/** Una línea del Rp. tal como se lee en el historial y en el PDF. */
+export function textoDuracion(t: ItemTratamiento): string {
+  if (t.cronico) return 'Tratamiento crónico'
+  if (t.duracion_valor) return `${t.duracion_valor} ${t.duracion_unidad || 'días'}`
+  if (t.duracion_dias) return `${t.duracion_dias} día${Number(t.duracion_dias) > 1 ? 's' : ''}`
+  return t.duracion || ''
+}
+
+export function textoTratamiento(t: ItemTratamiento): string {
+  return [t.medicamento, t.dosis, t.via, t.frecuencia, textoDuracion(t)].filter(Boolean).join(' · ')
+}
+
+/** Hidratación: lo escrito más su estado (Normal / Anormal / No explorado). */
+export function textoHidratacion(h: { hidratacion?: string | number | null; hidratacion_estado?: string | number | null }): string | null {
+  const estado = ESTADOS_SISTEMA_VOLKI.find(o => o.v === h.hidratacion_estado)?.l
+  const texto = h.hidratacion ? textoDe('hidratacion', String(h.hidratacion)) : ''
+  return [...new Set([estado, texto].filter(Boolean))].join(' — ') || null
 }

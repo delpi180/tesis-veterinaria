@@ -15,7 +15,7 @@ export interface Receta {
   veterinario_nombre?: string | null; actualizado_por?: string | null; actualizado_en?: string | null
 }
 export interface PacienteReceta { nombre?: string; especie?: string; raza?: string; sexo?: string; edad?: number | null }
-export interface ClienteReceta { nombre?: string; telefono?: string }
+export interface ClienteReceta { nombre?: string; telefono?: string; whatsapp?: string | null }
 interface Avisos { success: (m: string) => void; error: (m: string) => void }
 
 export const fmtFecha = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('es-PE', {
@@ -43,7 +43,7 @@ function construirPDF(paciente: PacienteReceta | undefined, cliente: ClienteRece
   doc.setFontSize(9); doc.setFont('helvetica', 'normal')
   doc.text('Receta Médica Veterinaria', M, 18)
   doc.text(`Fecha: ${fmtFecha(receta.fecha)}`, W - M, 11, { align: 'right' })
-  doc.text(`Receta N° ${receta.id}`, W - M, 18, { align: 'right' })
+  if (receta.id) doc.text(`Receta N° ${receta.id}`, W - M, 18, { align: 'right' })
 
   const cabecera = { fillColor: PDF_MARCA, fontSize: 9, halign: 'left' as const, textColor: 255 }
   const columnas = { 0: { cellWidth: 42, fontStyle: 'bold' as const, textColor: [90, 90, 90] as [number, number, number] }, 1: { cellWidth: W - 2 * M - 42 } }
@@ -122,7 +122,8 @@ function telefonoWhatsApp(tel: string) {
  *      mensaje que explica que hay que adjuntarlo a mano.
  */
 export async function enviarReceta(paciente: PacienteReceta | undefined, cliente: ClienteReceta | undefined, receta: Receta, toast: Avisos) {
-  if (!cliente?.telefono) {
+  const telefono = cliente?.whatsapp || cliente?.telefono
+  if (!telefono) {
     toast.error('Este cliente no tiene un teléfono registrado.')
     return
   }
@@ -143,9 +144,9 @@ export async function enviarReceta(paciente: PacienteReceta | undefined, cliente
 
   doc.save(archivo)
   const mensaje =
-    `Hola ${cliente.nombre}, le enviamos la receta de ${paciente?.nombre ?? 'su mascota'} ` +
+    `Hola ${cliente?.nombre ?? ''}, le enviamos la receta de ${paciente?.nombre ?? 'su mascota'} ` +
     `del ${fmtFecha(receta.fecha)} (${clinicaActual().nombre}). ` +
     `Se descargó el PDF a su computadora: adjúntelo aquí antes de enviar. ¡Gracias!`
-  window.open(`https://wa.me/${telefonoWhatsApp(cliente.telefono)}?text=${encodeURIComponent(mensaje)}`, '_blank', 'noopener')
+  window.open(`https://wa.me/${telefonoWhatsApp(telefono)}?text=${encodeURIComponent(mensaje)}`, '_blank', 'noopener')
   toast.success('PDF descargado. Se abrió WhatsApp para que lo adjuntes al mensaje.')
 }

@@ -35,10 +35,19 @@ def _generar_codigo(db: Session, categoria: Optional[str]) -> str:
     return f"{prefijo}-{maximo + 1:04d}"
 
 
+def _codigo_libre(db: Session, codigo: str, propio_id: Optional[int] = None) -> None:
+    otro = db.query(Producto).filter(Producto.codigo == codigo).first()
+    if otro and otro.id != propio_id:
+        raise HTTPException(status_code=409, detail=f"El código {codigo} ya lo usa «{otro.nombre}».")
+
+
 @router.post("/", response_model=ProductoOut, status_code=status.HTTP_201_CREATED)
 def crear_producto(payload: ProductoCreate, db: Session = Depends(get_db)):
     producto = Producto(**payload.model_dump())
-    producto.codigo = _generar_codigo(db, payload.categoria)
+    propio = (payload.codigo or "").strip()
+    if propio:
+        _codigo_libre(db, propio)
+    producto.codigo = propio or _generar_codigo(db, payload.categoria)
     db.add(producto)
     db.flush()
     # Kardex: stock inicial como entrada
@@ -80,7 +89,8 @@ def listar_productos(
     if buscar:
         like = f"%{buscar}%"
         q = q.filter(func.coalesce(Producto.nombre, "").ilike(like) |
-                     func.coalesce(Producto.codigo, "").ilike(like))
+                     func.coalesce(Producto.codigo, "").ilike(like) |
+                     func.coalesce(Producto.codigo_barras, "").ilike(like))
     if stock_bajo:
         q = q.filter(Producto.stock <= Producto.stock_minimo)
     return q.order_by(Producto.nombre).offset(skip).limit(limit).all()
@@ -184,6 +194,13 @@ def actualizar_producto(
     if not p:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     datos = payload.model_dump(exclude_unset=True)
+    if "codigo" in datos:
+        nuevo = (datos["codigo"] or "").strip()
+        if nuevo:
+            _codigo_libre(db, nuevo, p.id)
+            datos["codigo"] = nuevo
+        else:
+            del datos["codigo"]   # no se borra el código que ya tenía
     stock_anterior = p.stock
     for campo, valor in datos.items():
         setattr(p, campo, valor)

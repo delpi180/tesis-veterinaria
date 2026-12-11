@@ -1,13 +1,12 @@
 /**
- * Asistente para agendar o editar un turno, en tres pasos: paciente, motivo y hora.
- * Reemplaza al formulario largo de la pantalla de Turnos. Avisa si el doctor no
- * trabaja ese día o ya tiene un turno a esa hora, y deja elegir un horario libre
- * con un toque. El componente se monta al abrir (el padre lo pone o lo quita),
- * así que parte siempre de cero sin efectos de reinicio.
+ * Agendar o editar un turno con los campos de Volki: Color, Paciente, Fecha,
+ * Hora inicio, Hora fin y Motivo. Debajo van los nuestros (veterinario, estado,
+ * notas, horarios libres y avisos de choque). El padre lo monta al abrir, así
+ * que parte siempre de cero sin efectos de reinicio.
  */
 import { useEffect, useState } from 'react'
-import { Alert, Button, Flex, Input, Modal, Select, Steps, Tag, Typography } from 'antd'
-import { CheckCircleFilled, ClockCircleOutlined, FileTextOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons'
+import { Alert, Button, Flex, Divider, Input, Modal, Select, Tag, Typography } from 'antd'
+import { CheckCircleFilled, CheckOutlined, SearchOutlined } from '@ant-design/icons'
 import { api } from '../../services/api'
 import { BRAND } from '@src/core/color'
 
@@ -17,6 +16,8 @@ export interface CitaTurno {
   paciente_id: number
   veterinario_id?: number | null
   fecha_hora: string
+  fecha_fin?: string | null
+  color?: string | null
   estado: string
   motivo?: string | null
   notas?: string | null
@@ -32,11 +33,11 @@ interface Props {
   /** Día que se preselecciona en un turno nuevo (AAAA-MM-DD). */
   fechaInicial: string
   doctores: Doctor[]
-  /** Turnos ya cargados, para avisar de choques de horario. */
-  citas: CitaTurno[]
+  /** Mascota ya elegida (cuando se agenda desde su ficha). */
+  paciente?: { id: number; nombre: string } | null
   onCerrar: () => void
   onGuardado: () => void | Promise<void>
-  onIrAClientes: () => void
+  onIrAClientes?: () => void
 }
 
 interface OpcionPaciente { id: number; label: string }
@@ -47,20 +48,26 @@ const aHora = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 
 // Horarios de atención que se ofrecen con un toque (cada 30 minutos)
 const HORARIOS = Array.from({ length: 21 }, (_, i) => `${pad(8 + Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`)
+export const COLORES_TURNO = ['#1677ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2', '#eb2f96', '#8c8c8c']
+const masMinutos = (hora: string, min: number) => {
+  const [h, m] = hora.split(':').map(Number)
+  const t = Math.min(h * 60 + m + min, 23 * 60 + 59)
+  return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`
+}
 const MOTIVOS = ['Control', 'Vacunación', 'Desparasitación', 'Consulta', 'Cirugía']
 const ESTADOS = [
   { value: 'pendiente', label: 'Pendiente' }, { value: 'confirmada', label: 'Confirmada' },
   { value: 'atendida', label: 'Atendida' }, { value: 'cancelada', label: 'Cancelada' },
 ]
 
-export default function AsistenteTurno({ editCita, fechaInicial, doctores, citas, onCerrar, onGuardado, onIrAClientes }: Props) {
+export default function AsistenteTurno({ editCita, paciente, fechaInicial, doctores, onCerrar, onGuardado, onIrAClientes }: Props) {
   const editId = editCita?.id ?? null
   const inicio = editCita ? new Date(editCita.fecha_hora) : null
 
-  const [paso, setPaso] = useState(0)
-  const [pacienteId, setPacienteId] = useState(editCita ? String(editCita.paciente_id) : '')
+  const [color, setColor] = useState(editCita?.color ?? COLORES_TURNO[0])
+  const [pacienteId, setPacienteId] = useState(editCita ? String(editCita.paciente_id) : paciente ? String(paciente.id) : '')
   const [pacLabel, setPacLabel] = useState(
-    editCita ? `${editCita.paciente_nombre ?? 'Mascota'}${editCita.propietario ? ' — ' + editCita.propietario : ''}` : '')
+    editCita ? `${editCita.paciente_nombre ?? 'Mascota'}${editCita.propietario ? ' — ' + editCita.propietario : ''}` : paciente?.nombre ?? '')
   const [busq, setBusq] = useState('')
   const [resultados, setResultados] = useState<OpcionPaciente[]>([])
   const [buscando, setBuscando] = useState(false)
@@ -70,6 +77,25 @@ export default function AsistenteTurno({ editCita, fechaInicial, doctores, citas
   const [notas, setNotas] = useState(editCita?.notas ?? '')
   const [fecha, setFecha] = useState(inicio ? aFecha(inicio) : fechaInicial)
   const [hora, setHora] = useState(inicio ? aHora(inicio) : '09:00')
+  const [horaFin, setHoraFin] = useState(
+    editCita?.fecha_fin ? aHora(new Date(editCita.fecha_fin)) : masMinutos(inicio ? aHora(inicio) : '09:00', 30))
+  const [citas, setCitas] = useState<CitaTurno[]>([])
+
+  // Turnos de ESE día, para avisar de un choque de horario
+  useEffect(() => {
+    if (!fecha) return
+    api.get(`/api/citas/?desde=${fecha}&hasta=${fecha}`)
+      .then((c: unknown) => setCitas(Array.isArray(c) ? c as CitaTurno[] : []))
+      .catch(() => setCitas([]))
+  }, [fecha])
+
+  // Al mover el inicio, el fin se mueve con él (conserva la duración)
+  const cambiarHora = (nueva: string) => {
+    const aMin = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5))
+    const duracion = hora && horaFin && aMin(horaFin) > aMin(hora) ? aMin(horaFin) - aMin(hora) : 30
+    setHora(nueva)
+    if (nueva) setHoraFin(masMinutos(nueva, duracion))
+  }
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
 
@@ -115,19 +141,17 @@ export default function AsistenteTurno({ editCita, fechaInicial, doctores, citas
     ? 'Este doctor ya tiene un turno a esa hora.' : null
   const ocupadas = new Set(citasDelDoctor.filter(c => c.estado !== 'cancelada').map(c => aHora(new Date(c.fecha_hora))))
 
-  // ── Navegación entre pasos ─────────────────────────────────────────────────
-  const siguiente = () => {
-    if (paso === 0 && !pacienteId) { setError('Elige la mascota para continuar.'); return }
-    setError(null); setPaso(p => p + 1)
-  }
-
   const guardar = async () => {
-    if (!pacienteId || !fecha || !hora) { setError('Paciente, fecha y hora son obligatorios.'); return }
+    if (!pacienteId) { setError('Elige la mascota.'); return }
+    if (!fecha || !hora || !horaFin) { setError('Fecha, hora de inicio y hora de fin son obligatorias.'); return }
+    if (horaFin <= hora) { setError('La hora de fin debe ser posterior a la de inicio.'); return }
     if (avisoChoque) { setError(avisoChoque); return }
     setGuardando(true); setError(null)
     const payload = {
       // Fecha y hora locales enviadas como instante UTC correcto: no se corren 5 horas (Perú UTC-5)
       fecha_hora: new Date(`${fecha}T${hora}:00`).toISOString(),
+      fecha_fin: new Date(`${fecha}T${horaFin}:00`).toISOString(),
+      color,
       motivo: motivo.trim() || null,
       estado,
       notas: notas.trim() || null,
@@ -155,41 +179,33 @@ export default function AsistenteTurno({ editCita, fechaInicial, doctores, citas
           {trazabilidad && <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>{trazabilidad}</Typography.Text>}
         </Flex>
       }
-      footer={
-        <Flex justify="space-between" gap={8}>
-          <Button onClick={paso === 0 ? onCerrar : () => { setError(null); setPaso(p => p - 1) }}>
-            {paso === 0 ? 'Cancelar' : 'Atrás'}
-          </Button>
-          {paso < 2
-            ? <Button type="primary" onClick={siguiente}>Siguiente</Button>
-            : <Button type="primary" loading={guardando} disabled={!!avisoChoque} onClick={guardar}>Guardar turno</Button>}
-        </Flex>
-      }
+      okText="Guardar turno" cancelText="Cancelar" onOk={guardar} confirmLoading={guardando}
+      okButtonProps={{ disabled: !!avisoChoque }}
     >
-      <Steps
-        current={paso} size="small" style={{ margin: '8px 0 20px' }}
-        items={[
-          { title: 'Paciente', icon: <UserOutlined /> },
-          { title: 'Motivo', icon: <FileTextOutlined /> },
-          { title: 'Hora', icon: <ClockCircleOutlined /> },
-        ]}
-      />
+      <Flex vertical gap={14} style={{ paddingTop: 8 }}>
+        <Flex vertical gap={6}>
+          <Typography.Text strong>Color</Typography.Text>
+          <Flex gap={8} wrap>
+            {COLORES_TURNO.map(c => (
+              <Button key={c} shape="circle" size="small" aria-label={`Color ${c}`} aria-pressed={color === c}
+                icon={color === c ? <CheckOutlined /> : null} onClick={() => setColor(c)}
+                style={{ background: c, borderColor: c, color: '#fff' }} />
+            ))}
+          </Flex>
+        </Flex>
 
-      {/* `key` reinicia la animación de entrada en cada paso */}
-      <Flex vertical gap={16} key={paso} className="animar" style={{ minHeight: 230 }}>
-        {paso === 0 && (
-          <>
-            <Typography.Text strong>¿Para qué mascota es el turno?</Typography.Text>
+        <Flex vertical gap={6}>
+          <Typography.Text strong>Paciente *</Typography.Text>
             {pacienteId ? (
               <Flex align="center" gap={10} style={{ background: BRAND.panel, border: `1px solid ${BRAND.border}`, borderRadius: 8, padding: '10px 14px' }}>
                 <CheckCircleFilled style={{ color: BRAND.primary }} />
                 <Typography.Text ellipsis style={{ flex: 1 }}>{pacLabel}</Typography.Text>
-                {!editId && <Button type="link" size="small" onClick={limpiarPaciente}>Cambiar</Button>}
+                {!editId && !paciente && <Button type="link" size="small" onClick={limpiarPaciente}>Cambiar</Button>}
               </Flex>
             ) : (
               <>
                 <Input
-                  size="large" autoFocus allowClear autoComplete="off"
+                  autoFocus allowClear autoComplete="off"
                   prefix={<SearchOutlined />} aria-label="Buscar mascota, dueño o DNI"
                   placeholder="Buscar por mascota, dueño o DNI…"
                   value={busq} onChange={e => escribirBusqueda(e.target.value)}
@@ -200,7 +216,7 @@ export default function AsistenteTurno({ editCita, fechaInicial, doctores, citas
                       : resultados.length === 0 ? (
                         <Flex vertical align="flex-start" style={{ padding: 12 }}>
                           <Typography.Text type="secondary">Sin coincidencias.</Typography.Text>
-                          <Button type="link" style={{ padding: 0 }} onClick={onIrAClientes}>¿No está registrada? Ir a Clientes →</Button>
+                          {onIrAClientes && <Button type="link" style={{ padding: 0 }} onClick={onIrAClientes}>¿No está registrada? Ir a Clientes →</Button>}
                         </Flex>
                       ) : resultados.map(op => (
                         <Button key={op.id} type="text" block onClick={() => elegirPaciente(op)}
@@ -212,74 +228,72 @@ export default function AsistenteTurno({ editCita, fechaInicial, doctores, citas
                 )}
               </>
             )}
-          </>
-        )}
+        </Flex>
 
-        {paso === 1 && (
-          <>
-            <Flex vertical gap={6}>
-              <label htmlFor="turno-motivo"><Typography.Text strong>Motivo</Typography.Text></label>
-              <Input id="turno-motivo" size="large" placeholder="Ej. Control anual, vacunación…" value={motivo} onChange={e => setMotivo(e.target.value)} />
-              <Flex wrap gap={6}>
-                {MOTIVOS.map(m => (
-                  <Tag.CheckableTag key={m} checked={motivo === m} onChange={() => setMotivo(m)}>{m}</Tag.CheckableTag>
-                ))}
-              </Flex>
-            </Flex>
-            <Flex vertical gap={6}>
-              <label htmlFor="turno-doctor"><Typography.Text strong>Veterinario</Typography.Text></label>
-              <Select
-                id="turno-doctor" size="large" allowClear placeholder="Sin asignar"
-                value={vetId || undefined} onChange={(v?: string) => setVetId(v ?? '')}
-                options={doctores.map(d => ({ value: String(d.id), label: d.nombre }))}
-              />
-            </Flex>
-            {editId && (
-              <Flex vertical gap={6}>
-                <label htmlFor="turno-estado"><Typography.Text strong>Estado</Typography.Text></label>
-                <Select id="turno-estado" size="large" value={estado} onChange={setEstado} options={ESTADOS} />
-              </Flex>
-            )}
-            <Flex vertical gap={6}>
-              <label htmlFor="turno-notas"><Typography.Text strong>Notas</Typography.Text></label>
-              <Input.TextArea id="turno-notas" rows={2} placeholder="Observaciones opcionales…" value={notas} onChange={e => setNotas(e.target.value)} />
-            </Flex>
-          </>
-        )}
+        <Flex gap={12} wrap>
+          <Flex vertical gap={6} style={{ flex: '1 1 160px' }}>
+            <label htmlFor="turno-fecha"><Typography.Text strong>Fecha *</Typography.Text></label>
+            <Input id="turno-fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+          </Flex>
+          <Flex vertical gap={6} style={{ flex: '1 1 120px' }}>
+            <label htmlFor="turno-hora"><Typography.Text strong>Hora inicio *</Typography.Text></label>
+            <Input id="turno-hora" type="time" value={hora} onChange={e => cambiarHora(e.target.value)} />
+          </Flex>
+          <Flex vertical gap={6} style={{ flex: '1 1 120px' }}>
+            <label htmlFor="turno-fin"><Typography.Text strong>Hora fin *</Typography.Text></label>
+            <Input id="turno-fin" type="time" value={horaFin} onChange={e => setHoraFin(e.target.value)} />
+          </Flex>
+        </Flex>
 
-        {paso === 2 && (
-          <>
-            <Flex gap={12} wrap>
-              <Flex vertical gap={6} style={{ flex: '1 1 180px' }}>
-                <label htmlFor="turno-fecha"><Typography.Text strong>Fecha</Typography.Text></label>
-                <Input id="turno-fecha" size="large" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
-              </Flex>
-              <Flex vertical gap={6} style={{ flex: '1 1 140px' }}>
-                <label htmlFor="turno-hora"><Typography.Text strong>Hora</Typography.Text></label>
-                <Input id="turno-hora" size="large" type="time" value={hora} onChange={e => setHora(e.target.value)} />
-              </Flex>
+        <Flex vertical gap={6}>
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            {vetId ? 'Toca un horario libre (los tachados ya están ocupados):' : 'Toca un horario:'}
+          </Typography.Text>
+          <Flex wrap gap={6}>
+            {HORARIOS.map(h => (
+              <Button key={h} size="small" disabled={ocupadas.has(h)}
+                type={hora === h ? 'primary' : 'default'} onClick={() => cambiarHora(h)}
+                style={ocupadas.has(h) ? { textDecoration: 'line-through' } : undefined}>
+                {h}
+              </Button>
+            ))}
+          </Flex>
+        </Flex>
+
+        <Flex vertical gap={6}>
+          <label htmlFor="turno-motivo"><Typography.Text strong>Motivo</Typography.Text></label>
+          <Input id="turno-motivo" placeholder="Ej. Control anual, vacunación…" value={motivo} onChange={e => setMotivo(e.target.value)} />
+          <Flex wrap gap={6}>
+            {MOTIVOS.map(m => (
+              <Tag.CheckableTag key={m} checked={motivo === m} onChange={() => setMotivo(m)}>{m}</Tag.CheckableTag>
+            ))}
+          </Flex>
+        </Flex>
+
+        <Divider style={{ margin: 0 }}>Más datos</Divider>
+        <Flex gap={12} wrap>
+          <Flex vertical gap={6} style={{ flex: '1 1 200px' }}>
+            <label htmlFor="turno-doctor"><Typography.Text strong>Veterinario</Typography.Text></label>
+            <Select
+              id="turno-doctor" allowClear placeholder="Sin asignar"
+              value={vetId || undefined} onChange={(v?: string) => setVetId(v ?? '')}
+              options={doctores.map(d => ({ value: String(d.id), label: d.nombre }))}
+            />
+          </Flex>
+          {editId && (
+            <Flex vertical gap={6} style={{ flex: '1 1 140px' }}>
+              <label htmlFor="turno-estado"><Typography.Text strong>Estado</Typography.Text></label>
+              <Select id="turno-estado" value={estado} onChange={setEstado} options={ESTADOS} />
             </Flex>
+          )}
+        </Flex>
+        <Flex vertical gap={6}>
+          <label htmlFor="turno-notas"><Typography.Text strong>Notas</Typography.Text></label>
+          <Input.TextArea id="turno-notas" rows={2} placeholder="Observaciones opcionales…" value={notas} onChange={e => setNotas(e.target.value)} />
+        </Flex>
 
-            <Flex vertical gap={6}>
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                {vetId ? 'Toca un horario libre (los tachados ya están ocupados):' : 'Toca un horario:'}
-              </Typography.Text>
-              <Flex wrap gap={6}>
-                {HORARIOS.map(h => (
-                  <Button key={h} size="small" disabled={ocupadas.has(h)}
-                    type={hora === h ? 'primary' : 'default'} onClick={() => setHora(h)}
-                    style={ocupadas.has(h) ? { textDecoration: 'line-through' } : undefined}>
-                    {h}
-                  </Button>
-                ))}
-              </Flex>
-            </Flex>
-
-            {avisoHorario && <Alert type="warning" showIcon title={avisoHorario} />}
-            {avisoChoque && <Alert type="error" showIcon title={avisoChoque} />}
-          </>
-        )}
-
+        {avisoHorario && <Alert type="warning" showIcon title={avisoHorario} />}
+        {avisoChoque && <Alert type="error" showIcon title={avisoChoque} />}
         {error && <Alert type="error" showIcon title={error} />}
       </Flex>
     </Modal>

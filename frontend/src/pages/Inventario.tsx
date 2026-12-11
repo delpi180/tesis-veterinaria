@@ -14,7 +14,7 @@ import KardexModal from '../components/inventario/KardexModal'
 import EntradaIAModal from '../components/inventario/EntradaIAModal'
 import ProductoModal from '../components/inventario/ProductoModal'
 import {
-  CAT_COLOR, CAT_LABEL, OPCIONES_CATEGORIA, fmtFecha, fmtMoneda, mensajeDe, type Producto,
+  CAT_LABEL, OPCIONES_CATEGORIA, fmtFecha, fmtMoneda, mensajeDe, type Producto,
 } from '../components/inventario/tipos'
 import { BRAND, ESTADO } from '@src/core/color'
 import { MEDIDAS } from '@src/core/medidas'
@@ -83,6 +83,7 @@ export default function Inventario() {
     if (term &&
         !p.nombre.toLowerCase().includes(term) &&
         !(p.codigo ?? '').toLowerCase().includes(term) &&
+        !(p.codigo_barras ?? '').toLowerCase().includes(term) &&
         !(p.proveedor ?? '').toLowerCase().includes(term)) return false
     if (fCategoria && p.categoria !== fCategoria) return false
     if (fEstado === 'en_stock' && (!p.activo || p.stock_bajo)) return false
@@ -150,29 +151,23 @@ export default function Inventario() {
   const columnas: TableColumnsType<Producto> = [
     { title: 'Código', dataIndex: 'codigo', width: 110, render: (c?: string | null) => <Text code>{c ?? '—'}</Text> },
     {
-      title: 'Producto', key: 'nombre',
+      title: 'Nombre', key: 'nombre',
       render: (_, p) => (
         <div>
           <Text strong>{p.nombre}</Text><br />
-          <Text type="secondary" style={{ fontSize: 12 }}>{[p.unidad, `Mín: ${p.stock_minimo}`].filter(Boolean).join(' · ')}</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {[CAT_LABEL[p.categoria ?? ''] ?? p.categoria, p.unidad, p.proveedor, fmtMoneda(p.precio)].filter(Boolean).join(' · ')}
+          </Text>
           <div><EtiquetaVencimiento p={p} /></div>
         </div>
       ),
     },
+    { title: 'Código de barras', dataIndex: 'codigo_barras', render: (v?: string | null) => v || '—' },
     {
-      title: 'Categoría', dataIndex: 'categoria',
-      render: (c?: string | null) => c ? <Tag color={CAT_COLOR[c]} style={{ marginInlineEnd: 0 }}>{CAT_LABEL[c] ?? c}</Tag> : '—',
-    },
-    { title: 'Proveedor', dataIndex: 'proveedor', render: (v?: string | null) => v || '—' },
-    {
-      title: 'Stock', dataIndex: 'stock', align: 'center',
+      title: 'Nivel de inventario', dataIndex: 'stock', align: 'center',
       render: (s: number, p) => <Text strong style={{ color: p.stock_bajo ? ESTADO.peligro : undefined }}>{s}</Text>,
     },
-    { title: 'Precio', dataIndex: 'precio', align: 'right', render: (v: number | string) => <Text strong>{fmtMoneda(v)}</Text> },
-    {
-      title: 'Valor', key: 'valor', align: 'right',
-      render: (_, p) => <Text type="secondary">{fmtMoneda(p.valor_stock ?? p.stock * Number(p.precio))}</Text>,
-    },
+    { title: 'Punto de pedido', dataIndex: 'stock_minimo', align: 'center' },
     {
       title: 'Estado', key: 'estado', align: 'center',
       render: (_, p) => !p.activo

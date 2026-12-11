@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session, joinedload
 from database import get_db
 from models import (
     Asistencia, CierreCaja, Cita, Cliente, HistoriaClinica, Paciente, Producto,
-    RegistroClinico, Venta, VentaItem, Usuario, VacunaAvisada,
+    RegistroClinico, PagoVenta, Venta, VentaItem, Usuario, VacunaAvisada,
 )
 from core.deps import usuario_actual, solo_admin
 from core.vacunas import normalizar as normalizar_vacuna
 from core.tiempo import PERU_TZ, hoy_peru
+from services.vacunas_aplicadas import con_vacunas_de_ficha
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
@@ -61,7 +62,7 @@ def _antiparasitarios_pendientes(db: Session) -> list[dict]:
             "especie": pac.especie if pac else None,
             "cliente_id": pac.cliente_id if pac else None,
             "propietario": pac.cliente.nombre if pac and pac.cliente else None,
-            "telefono": pac.cliente.telefono if pac and pac.cliente else None,
+            "telefono": pac.cliente.numero_whatsapp if pac and pac.cliente else None,
             "vacuna": r.producto or "Desparasitación",
             "tipo": "antiparasitario",
             "fecha_aplicada": r.fecha.isoformat() if r.fecha else None,
@@ -119,7 +120,7 @@ def resumen_dashboard(db: Session = Depends(get_db)):
             "especie": c.paciente.especie if c.paciente else None,
             "cliente_id": c.paciente.cliente_id if c.paciente else None,
             "propietario": c.paciente.cliente.nombre if c.paciente and c.paciente.cliente else None,
-            "telefono": c.paciente.cliente.telefono if c.paciente and c.paciente.cliente else None,
+            "telefono": c.paciente.cliente.numero_whatsapp if c.paciente and c.paciente.cliente else None,
             "veterinario": c.veterinario.nombre if c.veterinario else None,
         }
         for c in citas_hoy
@@ -304,7 +305,7 @@ def resumen_dashboard(db: Session = Depends(get_db)):
     avisadas = _avisos_existentes(db)
     vacunas: list[dict] = []
     vistos: set[tuple[int, str]] = set()  # (paciente_id, vacuna) — solo el registro más reciente
-    for h in historias_vacunas:
+    for h in con_vacunas_de_ficha(db, historias_vacunas):
         for item in (h.vacunas_items or []):
             # Nombre canónico: "triple", "Triple felina" y "trivalente" son la
             # misma vacuna, y contarlas aparte hacía que una mascota vacunada
@@ -330,7 +331,7 @@ def resumen_dashboard(db: Session = Depends(get_db)):
                 "especie": pac.especie if pac else None,
                 "cliente_id": pac.cliente_id if pac else None,
                 "propietario": pac.cliente.nombre if pac and pac.cliente else None,
-                "telefono": pac.cliente.telefono if pac and pac.cliente else None,
+                "telefono": pac.cliente.numero_whatsapp if pac and pac.cliente else None,
                 "vacuna": nombre_vac,
                 "tipo": "vacuna",
                 "proxima_dosis": prox,
@@ -369,6 +370,16 @@ def resumen_dashboard(db: Session = Depends(get_db)):
     }
 
 
+def _abonos(db: Session, ini, fin) -> list[PagoVenta]:
+    """Abonos de deudas cobrados en el rango, de ventas que siguen vigentes."""
+    return (
+        db.query(PagoVenta)
+        .join(Venta, PagoVenta.venta_id == Venta.id)
+        .filter(PagoVenta.fecha >= ini, PagoVenta.fecha < fin, Venta.anulada.is_(False))
+        .all()
+    )
+
+
 @router.get("/cierre-caja")
 def cierre_caja(
     fecha: Optional[date] = Query(None, description="Día a cerrar (por defecto hoy)"),
@@ -396,9 +407,13 @@ def cierre_caja(
     total = 0.0
     for v in ventas:
         m = v.metodo_pago if v.metodo_pago in por_metodo else "efectivo"
-        por_metodo[m]["total"] += float(v.total)
+        por_metodo[m]["total"] += v.cobrado_al_vender
         por_metodo[m]["cantidad"] += 1
-        total += float(v.total)
+        total += v.cobrado_al_vender
+    for abono in _abonos(db, ini, fin):
+        m = abono.metodo_pago if abono.metodo_pago in por_metodo else "efectivo"
+        por_metodo[m]["total"] += float(abono.monto)
+        total += float(abono.monto)
 
     # Solo el efectivo se cuenta a mano: lo cobrado por tarjeta/Yape/Plin no
     # pasa por el cajón.
@@ -420,7 +435,7 @@ def cierre_caja(
             {
                 "id": v.id,
                 "hora": v.fecha.isoformat(),
-                "cliente": v.cliente.nombre if v.cliente else f"Cliente #{v.cliente_id}",
+                "cliente": v.cliente.nombre if v.cliente else "Venta anónima",
                 "metodo_pago": v.metodo_pago,
                 "total": float(v.total),
                 "anulada": bool(v.anulada),
@@ -475,10 +490,10 @@ def registrar_cierre_caja(
         .filter(Venta.fecha >= ini, Venta.fecha < fin, Venta.anulada.is_(False))
         .all()
     )
-    efectivo_esperado = round(
-        sum(float(v.total) for v in ventas if (v.metodo_pago or "efectivo") == "efectivo"), 2
-    )
-    total_dia = round(sum(float(v.total) for v in ventas), 2)
+    cobros = [(v.metodo_pago, v.cobrado_al_vender) for v in ventas]
+    cobros += [(a.metodo_pago, float(a.monto)) for a in _abonos(db, ini, fin)]
+    efectivo_esperado = round(sum(m for metodo, m in cobros if (metodo or "efectivo") == "efectivo"), 2)
+    total_dia = round(sum(m for _, m in cobros), 2)
     contado = round(float(payload.efectivo_contado), 2)
 
     cierre = CierreCaja(
@@ -524,7 +539,8 @@ def reportes(
             db.query(
                 VentaItem.descripcion,
                 func.coalesce(func.sum(VentaItem.cantidad), 0),
-                func.coalesce(func.sum(VentaItem.cantidad * VentaItem.precio_unitario), 0),
+                func.coalesce(func.sum(VentaItem.cantidad * VentaItem.precio_unitario
+                                       * (1 - VentaItem.descuento_pct / 100)), 0),
             )
             .join(Venta, VentaItem.venta_id == Venta.id)
             .filter(
@@ -590,7 +606,7 @@ def vacunas(db: Session = Depends(get_db)):
     avisadas = _avisos_existentes(db)
     out: list[dict] = []
     vistos: set[tuple[int, str]] = set()
-    for h in historias:
+    for h in con_vacunas_de_ficha(db, historias):
         for item in (h.vacunas_items or []):
             # Ver core/vacunas.py: el nombre escrito era la identidad de la
             # vacuna, así que las variantes de una misma nunca se agrupaban.
@@ -618,7 +634,7 @@ def vacunas(db: Session = Depends(get_db)):
                 "especie": pac.especie if pac else None,
                 "cliente_id": pac.cliente_id if pac else None,
                 "propietario": pac.cliente.nombre if pac and pac.cliente else None,
-                "telefono": pac.cliente.telefono if pac and pac.cliente else None,
+                "telefono": pac.cliente.numero_whatsapp if pac and pac.cliente else None,
                 "vacuna": nombre,
                 "tipo": "vacuna",
                 "fecha_aplicada": h.fecha.isoformat() if h.fecha else None,

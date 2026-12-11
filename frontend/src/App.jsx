@@ -28,7 +28,7 @@ const HistorialPaciente = lazy(() => import('./pages/HistorialPaciente'))
 const Turnos            = lazy(() => import('./pages/Turnos'))
 const Tratamientos      = lazy(() => import('./pages/Tratamientos'))
 const Inventario        = lazy(() => import('./pages/Inventario'))
-const Servicios         = lazy(() => import('./pages/Servicios'))
+const Productos         = lazy(() => import('./pages/Productos'))
 const Ventas            = lazy(() => import('./pages/Ventas'))
 const Caja              = lazy(() => import('./pages/Caja'))
 const Usuarios          = lazy(() => import('./pages/Usuarios'))
@@ -99,7 +99,8 @@ function AppProtegida() {
               recepción a quién hay que llamar. Ambos roles. */}
           <Route path="/tratamientos"           element={<Tratamientos />} />
           <Route path="/inventario"             element={<SoloAdmin><Inventario /></SoloAdmin>} />
-          <Route path="/servicios"              element={<SoloAdmin><Servicios /></SoloAdmin>} />
+          <Route path="/productos"              element={<SoloAdmin><Productos /></SoloAdmin>} />
+          <Route path="/servicios"              element={<Navigate to="/productos?tipo=servicios" replace />} />
           <Route path="/ventas"                 element={<SoloAdmin><Ventas /></SoloAdmin>} />
           <Route path="/caja"                   element={<SoloAdmin><Caja /></SoloAdmin>} />
           <Route path="/asistencia"             element={<SoloAdmin><Asistencia /></SoloAdmin>} />

@@ -2,11 +2,8 @@
  * Formulario de consulta NUEVA, armado como el de Volki: una sola página con
  * «Detalle de consulta», paneles desplegables (Alimentación, Examen objetivo
  * general, Examen objetivo particular, Tratamiento/Indicaciones), la tabla
- * «Rp./» y la de «Productos aplicados». Los modos Escribir y Dictar usan este
- * mismo formulario; solo cambia cómo se llena.
- *
- * Corregir una consulta ya guardada NO pasa por aquí: usa `Secciones`, que
- * muestra todos los campos clínicos.
+ * «Rp./» y la de «Productos aplicados». Los modos Escribir y Dictar y la
+ * corrección de una consulta usan este mismo formulario (docs/VOLKI_CAMPOS.md).
  */
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -20,7 +17,7 @@ import ListaVacunas from './ListaVacunas'
 import type { VacunaCatalogo } from './ListaVacunas'
 import type { ProductoInventario } from './TablaProductos'
 import {
-  ESTADOS_SISTEMA_VOLKI, OPT, SISTEMAS_EOP, SISTEMA_LABELS, toLocalDatetimeString,
+  ESTADOS_SISTEMA_VOLKI, OPT, SISTEMAS_EOP, SISTEMA_LABELS, TIPOS_ALIMENTACION, toLocalDatetimeString,
 } from '@src/utils/historiaClinica'
 import type {
   CampoTexto, FormConsulta, ItemProductoAplicado, ItemTratamiento, ItemVacuna,
@@ -32,8 +29,8 @@ const GRUPO_TRATAMIENTO: Panel[] = ['tratamiento']
 
 /** Campos que pertenecen a cada panel: sirven para abrir solos los que la IA acaba de llenar. */
 const CAMPOS_PANEL: Record<Panel, CampoTexto[]> = {
-  alimentacion: ['alimentacion_tipo', 'alimentacion_cantidad_gr', 'alimentacion_veces_dia'],
-  eog: ['mucosas', 'temperatura_c', 'peso_kg', 'condicion_corporal', 'estado_sensorio', 'hidratacion'],
+  alimentacion: ['alimentacion_tipo', 'alimentacion_cantidad_gr', 'alimentacion_veces_dia', 'alimentacion_observaciones'],
+  eog: ['mucosas', 'temperatura_c', 'peso_kg', 'condicion_corporal', 'estado_sensorio', 'hidratacion', 'hidratacion_estado'],
   eop: [],
   tratamiento: ['indicaciones'],
 }
@@ -53,6 +50,8 @@ interface Props {
   productos: ProductoInventario[]
   /** Sube cada vez que la IA llena el formulario: abre los paneles que recibieron datos. */
   senalIA: number
+  /** «Enviar» y «Descargar» de la receta, como en Volki. */
+  accionesRp?: ReactNode
   /** Los botones del pie (Cancelar y Guardar) los pone la pantalla. */
   children?: ReactNode
 }
@@ -67,7 +66,7 @@ function tieneDatos(form: FormConsulta, panel: Panel): boolean {
 export default function FormularioVolki({
   form, resaltados: hl, set, setEop, setLibreDemanda, setTratamientos, setProductosAplicados,
   setVacunas, catalogoVacunas, especie,
-  medicamentos, productos, senalIA, children,
+  medicamentos, productos, senalIA, accionesRp, children,
 }: Props) {
   const { token } = theme.useToken()
   const [abiertos, setAbiertos] = useState<Panel[]>([])
@@ -95,9 +94,10 @@ export default function FormularioVolki({
       <Row gutter={[12, 12]}>
         <Col xs={24} md={12} xxl={8}>
           <Campo label="Tipo" hl={hl.alimentacion_tipo}>
-            <EntradaTexto
-              value={form.alimentacion_tipo} onChange={v => set('alimentacion_tipo', v)}
-              placeholder="Balanceado / BARF / mixto" hl={hl.alimentacion_tipo}
+            <Selector
+              value={form.alimentacion_tipo} onChange={v => set('alimentacion_tipo', v)} hl={hl.alimentacion_tipo}
+              // Si una consulta antigua tenía otro texto, se conserva como opción
+              opciones={[...new Set([...TIPOS_ALIMENTACION, form.alimentacion_tipo].filter(Boolean))].map(v => ({ v, l: v }))}
             />
           </Campo>
         </Col>
@@ -124,6 +124,14 @@ export default function FormularioVolki({
             />
           </Campo>
         </Col>
+        <Col span={24}>
+          <Campo label="Observaciones" hl={hl.alimentacion_observaciones}>
+            <AreaTexto
+              value={form.alimentacion_observaciones} onChange={v => set('alimentacion_observaciones', v)}
+              filas={2} hl={hl.alimentacion_observaciones} ariaLabel="Observaciones de alimentación"
+            />
+          </Campo>
+        </Col>
       </Row>
     ),
   }
@@ -134,7 +142,7 @@ export default function FormularioVolki({
       <Row gutter={[12, 12]}>
         <Col xs={24} md={12} xxl={8}>
           <Campo label="Mucosas" hl={hl.mucosas}>
-            <Selector value={form.mucosas} onChange={v => set('mucosas', v)} opciones={OPT.mucosas} hl={hl.mucosas} />
+            <EntradaTexto value={form.mucosas} onChange={v => set('mucosas', v)} hl={hl.mucosas} />
           </Campo>
         </Col>
         <Col xs={12} md={12} xxl={8}>
@@ -148,8 +156,8 @@ export default function FormularioVolki({
           </Campo>
         </Col>
         <Col xs={12} md={12} xxl={8}>
-          <Campo label="Condición corporal (1–9)" hl={hl.condicion_corporal}>
-            <EntradaNumero value={form.condicion_corporal} onChange={v => set('condicion_corporal', v)} placeholder="5" hl={hl.condicion_corporal} step="1" min={1} max={9} />
+          <Campo label="Condición corporal" hl={hl.condicion_corporal}>
+            <EntradaTexto value={form.condicion_corporal} onChange={v => set('condicion_corporal', v)} hl={hl.condicion_corporal} />
           </Campo>
         </Col>
         <Col xs={12} md={12} xxl={8}>
@@ -157,10 +165,19 @@ export default function FormularioVolki({
             <Selector value={form.estado_sensorio} onChange={v => set('estado_sensorio', v)} opciones={OPT.estado_sensorio} hl={hl.estado_sensorio} />
           </Campo>
         </Col>
-        <Col xs={24} md={12} xxl={8}>
-          <Campo label="Hidratación" hl={hl.hidratacion}>
-            <Selector value={form.hidratacion} onChange={v => set('hidratacion', v)} opciones={OPT.hidratacion} hl={hl.hidratacion} />
-          </Campo>
+        <Col span={24}>
+          <Flex vertical gap={6}>
+            <Campo label="Hidratación" hl={hl.hidratacion}>
+              <AreaTexto value={form.hidratacion} onChange={v => set('hidratacion', v)} filas={2} hl={hl.hidratacion} />
+            </Campo>
+            <Radio.Group
+              value={form.hidratacion_estado || undefined}
+              onChange={e => set('hidratacion_estado', e.target.value)}
+              aria-label="Estado, hidratación"
+              optionType="button" buttonStyle="solid" size="middle"
+              options={ESTADOS_SISTEMA_VOLKI.map(o => ({ value: o.v, label: o.l }))}
+            />
+          </Flex>
         </Col>
       </Row>
     ),
@@ -174,9 +191,9 @@ export default function FormularioVolki({
           <Col key={s} xs={24} md={12} xxl={8}>
             <Flex vertical gap={6}>
               <Campo label={SISTEMA_LABELS[s]}>
-                <EntradaTexto
+                <AreaTexto
                   value={form.examen_particular[s].detalle} onChange={v => setEop(s, 'detalle', v)}
-                  placeholder="Observaciones…"
+                  filas={2}
                 />
               </Campo>
               <Radio.Group
@@ -204,7 +221,10 @@ export default function FormularioVolki({
           />
         </Campo>
         <Flex vertical gap={6}>
-          <Typography.Text strong>Rp./</Typography.Text>
+          <Flex justify="space-between" align="center" gap={8} wrap>
+            <Typography.Text strong>Rp./</Typography.Text>
+            {accionesRp}
+          </Flex>
           <TablaRp
             items={form.tratamiento_items} desde={form.fecha || undefined}
             medicamentos={medicamentos} onChange={setTratamientos}
@@ -236,9 +256,9 @@ export default function FormularioVolki({
           </Col>
           {/* En pantallas anchas el motivo comparte fila con la fecha, en vez de estirarse solo */}
           <Col xs={24} xxl={12}>
-            <Campo label="Motivo" hl={hl.motivo_consulta}>
-              <AreaTexto
-                value={form.motivo_consulta} onChange={v => set('motivo_consulta', v)} filas={1}
+            <Campo label="Motivo *" hl={hl.motivo_consulta}>
+              <EntradaTexto
+                value={form.motivo_consulta} onChange={v => set('motivo_consulta', v)}
                 placeholder="Motivo principal de la consulta" hl={hl.motivo_consulta}
               />
             </Campo>
@@ -280,13 +300,17 @@ export default function FormularioVolki({
           </Col>
         </Row>
 
-        <Flex vertical gap={8} style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 12 }}>
-          <Typography.Title level={5} style={{ margin: 0 }}>Vacunas aplicadas</Typography.Title>
-          <ListaVacunas
-            items={form.vacunas_items} catalogo={catalogoVacunas} especie={especie}
-            desde={form.fecha || undefined} onChange={setVacunas}
-          />
-        </Flex>
+        {/* Volki no pide vacunas aquí (van en la pestaña «Vacunas»): solo aparecen
+            si la IA las oyó al dictar o la consulta ya las tenía anotadas. */}
+        {form.vacunas_items.length > 0 && (
+          <Flex vertical gap={8} style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 12 }}>
+            <Typography.Title level={5} style={{ margin: 0 }}>Vacunas aplicadas</Typography.Title>
+            <ListaVacunas
+              items={form.vacunas_items} catalogo={catalogoVacunas} especie={especie}
+              desde={form.fecha || undefined} onChange={setVacunas}
+            />
+          </Flex>
+        )}
 
         <Flex vertical gap={8} style={{ borderTop: `1px solid ${token.colorBorderSecondary}`, paddingTop: 12 }}>
           <Typography.Title level={5} style={{ margin: 0 }}>Productos aplicados</Typography.Title>
