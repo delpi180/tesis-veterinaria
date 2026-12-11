@@ -40,6 +40,7 @@ class HistoriaClinicaCreate(BaseModel):
     alimentacion_cantidad_gr: Optional[int] = None
     alimentacion_veces_dia:   Optional[int] = Field(None, ge=0, le=50)
     alimentacion_libre_demanda: Optional[bool] = None
+    alimentacion_observaciones: Optional[str] = None
     antecedentes:             Optional[str] = None
     tipo_consulta: Optional[Literal[
         'primera_vez', 'control', 'urgencia', 'vacunacion'
@@ -50,17 +51,14 @@ class HistoriaClinicaCreate(BaseModel):
     peso_kg:                 Optional[float] = None
     frecuencia_cardiaca:     Optional[int]   = None
     frecuencia_respiratoria: Optional[int]   = None
-    condicion_corporal:      Optional[int]   = Field(None, ge=1, le=9)
-    mucosas: Optional[Literal[
-        'rosadas', 'palidas', 'congestivas', 'ictericas', 'cianoticas'
-    ]] = None
+    condicion_corporal:      Optional[str]   = Field(None, max_length=100)
+    mucosas: Optional[str] = Field(None, max_length=100)
     tllc: Optional[Literal['normal', 'aumentado']] = None
     estado_sensorio: Optional[Literal[
         'alerta', 'deprimido', 'estuporoso', 'comatoso'
     ]] = None
-    hidratacion: Optional[Literal[
-        'normal', 'leve_5', 'moderada_7', 'grave_10', 'shock_12'
-    ]] = None
+    hidratacion: Optional[str] = None
+    hidratacion_estado: Optional[Literal['normal', 'alterado', 'no_evaluado']] = None
     pulso: Optional[Literal[
         'fuerte', 'debil', 'filiforme', 'ausente'
     ]] = None
@@ -101,6 +99,12 @@ class HistoriaClinicaCreate(BaseModel):
     # ignora y firma él (nadie firma en nombre de otro).
     veterinario_id: Optional[int] = None
 
+    @field_validator("condicion_corporal", mode="before")
+    @classmethod
+    def _condicion_como_texto(cls, v):
+        """Antes era un número del 1 al 9 (y la IA lo sigue devolviendo así)."""
+        return str(v) if isinstance(v, (int, float)) else v
+
     @field_validator("fecha")
     @classmethod
     def _fecha_no_futura(cls, v: Optional[datetime]) -> Optional[datetime]:
@@ -135,6 +139,7 @@ class HistoriaClinicaOut(BaseModel):
     alimentacion_cantidad_gr: Optional[int] = None
     alimentacion_veces_dia:   Optional[int] = Field(None, ge=0, le=50)
     alimentacion_libre_demanda: Optional[bool] = None
+    alimentacion_observaciones: Optional[str] = None
     antecedentes:             Optional[str] = None
     tipo_consulta:            Optional[str] = None
 
@@ -143,11 +148,12 @@ class HistoriaClinicaOut(BaseModel):
     peso_kg:                 Optional[float] = None
     frecuencia_cardiaca:     Optional[int]   = None
     frecuencia_respiratoria: Optional[int]   = None
-    condicion_corporal:      Optional[int]   = None
+    condicion_corporal:      Optional[str]   = None
     mucosas:                 Optional[str]   = None
     tllc:                    Optional[str]   = None
     estado_sensorio:         Optional[str]   = None
     hidratacion:             Optional[str]   = None
+    hidratacion_estado:      Optional[str]   = None
     pulso:                   Optional[str]   = None
     linfonodulos:            Optional[str]   = None
 
@@ -212,6 +218,13 @@ class PacienteBase(BaseModel):
     color:                Optional[str]  = None
     alergias:             Optional[str]  = None
     condiciones_cronicas: Optional[str]  = None
+    estado:          Literal['activo', 'inactivo', 'fallecido'] = 'activo'
+    numero_ficha:    Optional[str] = Field(None, max_length=30)
+    tamano:          Optional[str] = Field(None, max_length=20)
+    pelaje:          Optional[str] = Field(None, max_length=20)
+    grupo_sanguineo: Optional[str] = Field(None, max_length=30)
+    caracter:        Optional[str] = Field(None, max_length=100)
+    observaciones:   Optional[str] = None
 
 
 class PacienteCreate(PacienteBase):
@@ -231,6 +244,13 @@ class PacienteUpdate(BaseModel):
     alergias:             Optional[str]  = None
     condiciones_cronicas: Optional[str]  = None
     activo:               Optional[bool] = None
+    estado:          Optional[Literal['activo', 'inactivo', 'fallecido']] = None
+    numero_ficha:    Optional[str] = Field(None, max_length=30)
+    tamano:          Optional[str] = Field(None, max_length=20)
+    pelaje:          Optional[str] = Field(None, max_length=20)
+    grupo_sanguineo: Optional[str] = Field(None, max_length=30)
+    caracter:        Optional[str] = Field(None, max_length=100)
+    observaciones:   Optional[str] = None
 
 
 class PacienteOut(PacienteBase):
@@ -264,20 +284,33 @@ class ClienteBase(BaseModel):
     dni:       Optional[str] = None
     telefono:  Optional[str] = None
     direccion: Optional[str] = None
+    apellido:      Optional[str] = Field(None, max_length=100)
+    ciudad:        Optional[str] = Field(None, max_length=80)
+    whatsapp:      Optional[str] = Field(None, max_length=20)
+    email:         Optional[str] = Field(None, max_length=120)
+    observaciones: Optional[str] = None
 
 
 class ClienteCreate(ClienteBase):
-    dni: str  # requerido al crear
 
     # La validación de DNI/teléfono SOLO aplica a la entrada (crear/editar),
     # nunca a la salida: así datos heredados/migrados (RUC, etc.) se pueden listar.
     @model_validator(mode='after')
     def _validar_contacto(self):
-        if self.dni is not None and self.dni.strip():
+        # Como en Volki, el documento es opcional y puede ser DNI, RUC o carné de extranjería
+        if self.dni is not None:
             dni = self.dni.strip()
-            if not (dni.isdigit() and len(dni) == 8):
-                raise ValueError("El DNI debe tener exactamente 8 dígitos")
-            self.dni = dni
+            if dni and not (6 <= len(dni) <= 20 and dni.replace("-", "").isalnum()):
+                raise ValueError("El número de documento debe tener entre 6 y 20 letras o números")
+            self.dni = dni or None   # vacío = sin documento (la columna es única)
+        # `nombre` queda como nombre completo; se arma sin repetir el apellido
+        if self.apellido is not None:
+            self.apellido = " ".join(self.apellido.split()) or None
+        self.nombre = " ".join(self.nombre.split())
+        if not self.nombre:
+            raise ValueError("El nombre es obligatorio")
+        if self.apellido and not f" {self.nombre.lower()}".endswith(f" {self.apellido.lower()}"):
+            self.nombre = f"{self.nombre} {self.apellido}"[:100]
         if self.telefono is not None and self.telefono.strip():
             tel = ''.join(ch for ch in self.telefono if ch.isdigit())
             if not (6 <= len(tel) <= 12):
@@ -335,6 +368,8 @@ class CitaBase(BaseModel):
     motivo:     Optional[str] = None
     estado:     ESTADO_CITA = "pendiente"
     notas:      Optional[str] = None
+    color:      Optional[str] = Field(None, max_length=20)
+    fecha_fin:  Optional[datetime] = None
 
 
 class CitaCreate(CitaBase):
@@ -347,6 +382,8 @@ class CitaUpdate(BaseModel):
     motivo:         Optional[str] = None
     estado:         Optional[ESTADO_CITA] = None
     notas:          Optional[str] = None
+    color:          Optional[str] = Field(None, max_length=20)
+    fecha_fin:      Optional[datetime] = None
     veterinario_id: Optional[int] = None
 
 
@@ -475,6 +512,12 @@ class ProductoCreate(BaseModel):
     # Sobre todo para medicamentos y vacunas; null = no aplica
     fecha_vencimiento: Optional[date] = None
     lote:              Optional[str]  = None
+    codigo:        Optional[str]   = Field(None, max_length=40)
+    codigo_barras: Optional[str]   = Field(None, max_length=60)
+    costo:         Optional[float] = Field(None, ge=0)
+    iva_pct:       float           = Field(0, ge=0, le=100)
+    etiquetas:     Optional[list[str]] = None
+    instrucciones: Optional[str]   = None
 
 
 class ProductoUpdate(BaseModel):
@@ -489,11 +532,22 @@ class ProductoUpdate(BaseModel):
     activo:       Optional[bool]  = None
     fecha_vencimiento: Optional[date] = None
     lote:              Optional[str]  = None
+    codigo:        Optional[str]   = Field(None, max_length=40)
+    codigo_barras: Optional[str]   = Field(None, max_length=60)
+    costo:         Optional[float] = Field(None, ge=0)
+    iva_pct:       float           = Field(0, ge=0, le=100)
+    etiquetas:     Optional[list[str]] = None
+    instrucciones: Optional[str]   = None
 
 
 class ProductoOut(BaseModel):
     id:           int
     codigo:       Optional[str] = None
+    codigo_barras: Optional[str]   = None
+    costo:         Optional[float] = None
+    iva_pct:       float = 0
+    etiquetas:     Optional[list[str]] = None
+    instrucciones: Optional[str]   = None
     nombre:       str
     descripcion:  Optional[str] = None
     categoria:    Optional[str] = None
@@ -549,6 +603,16 @@ class ServicioCreate(BaseModel):
     precio:          Optional[float] = Field(None, ge=0)
     precio_variable: bool            = False
     activo:          bool            = True
+    tipo:                Literal['varios', 'estetica', 'procedimiento', 'complementario'] = 'varios'
+    codigo:              Optional[str]   = Field(None, max_length=40)
+    etiquetas:           Optional[list[str]] = None
+    iva_pct:             float           = Field(0, ge=0, le=100)
+    instrucciones:       Optional[str]   = None
+    tipo_complementario: Optional[str]   = Field(None, max_length=80)
+    laboratorio:         Optional[str]   = Field(None, max_length=120)
+    tipo_muestra:        Optional[str]   = Field(None, max_length=80)
+    metodo_analisis:     Optional[str]   = Field(None, max_length=120)
+    costo:               Optional[float] = Field(None, ge=0)
 
     @model_validator(mode='after')
     def _precio_segun_tipo(self):
@@ -563,6 +627,16 @@ class ServicioUpdate(BaseModel):
     precio:          Optional[float] = Field(None, ge=0)
     precio_variable: Optional[bool]  = None
     activo:          Optional[bool]  = None
+    tipo:                Literal['varios', 'estetica', 'procedimiento', 'complementario'] = 'varios'
+    codigo:              Optional[str]   = Field(None, max_length=40)
+    etiquetas:           Optional[list[str]] = None
+    iva_pct:             float           = Field(0, ge=0, le=100)
+    instrucciones:       Optional[str]   = None
+    tipo_complementario: Optional[str]   = Field(None, max_length=80)
+    laboratorio:         Optional[str]   = Field(None, max_length=120)
+    tipo_muestra:        Optional[str]   = Field(None, max_length=80)
+    metodo_analisis:     Optional[str]   = Field(None, max_length=120)
+    costo:               Optional[float] = Field(None, ge=0)
 
 
 class ServicioOut(BaseModel):
@@ -573,6 +647,16 @@ class ServicioOut(BaseModel):
     precio_variable: bool
     activo:          bool
     creado_en:       datetime
+    tipo:                str = 'varios'
+    codigo:              Optional[str]   = None
+    etiquetas:           Optional[list[str]] = None
+    iva_pct:             float = 0
+    instrucciones:       Optional[str]   = None
+    tipo_complementario: Optional[str]   = None
+    laboratorio:         Optional[str]   = None
+    tipo_muestra:        Optional[str]   = None
+    metodo_analisis:     Optional[str]   = None
+    costo:               Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -622,6 +706,8 @@ class VentaItemCreate(BaseModel):
     servicio_id: Optional[int]   = None
     cantidad:    int             = Field(default=1, ge=1)
     precio:      Optional[float] = Field(None, gt=0)  # solo para servicios de monto variable
+    descuento_pct: float         = Field(0, ge=0, le=100)
+    paciente_id: Optional[int]   = None
 
     @model_validator(mode='after')
     def _uno_u_otro(self):
@@ -631,7 +717,9 @@ class VentaItemCreate(BaseModel):
 
 
 class VentaCreate(BaseModel):
-    cliente_id:    int
+    cliente_id:    Optional[int] = None              # sin cliente = venta anónima
+    # Cuánto paga ahora; sin dato = todo. Lo que falte queda como deuda del cliente.
+    monto_pagado:  Optional[float] = Field(None, ge=0)
     # Para cuál de sus mascotas. Opcional: la comida y los accesorios son del
     # dueño. Cuando se indica, la entrega queda atada al tratamiento.
     paciente_id:   Optional[int] = None
@@ -649,6 +737,10 @@ class VentaItemOut(BaseModel):
     cantidad:        int
     precio_unitario: float
     subtotal:        float
+    descuento_pct:   float = 0
+    paciente_id:     Optional[int] = None
+    paciente_nombre: Optional[str] = None
+    iva_pct:         float = 0
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -669,7 +761,12 @@ class VentaItemOut(BaseModel):
                 'descripcion':     desc,
                 'cantidad':        v.cantidad,
                 'precio_unitario': float(v.precio_unitario),
-                'subtotal':        round(float(v.cantidad) * float(v.precio_unitario), 2),
+                'subtotal':        round(float(v.cantidad) * float(v.precio_unitario)
+                                         * (1 - float(v.descuento_pct or 0) / 100), 2),
+                'descuento_pct':   float(v.descuento_pct or 0),
+                'paciente_id':     v.paciente_id,
+                'paciente_nombre': v.paciente.nombre if v.paciente else None,
+                'iva_pct':         float(getattr(v.producto or v.servicio, 'iva_pct', 0) or 0),
             }
         return v
 
@@ -680,9 +777,39 @@ class VentaAnular(BaseModel):
     motivo: str = Field(..., min_length=3, max_length=200)
 
 
+class PagoVentaIn(BaseModel):
+    monto:       float = Field(gt=0)
+    metodo_pago: Literal['efectivo', 'tarjeta', 'yape', 'plin'] = 'efectivo'
+
+
+class PagoVentaOut(BaseModel):
+    id:          int
+    monto:       float
+    metodo_pago: str
+    fecha:       datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VentaBorradorIn(BaseModel):
+    cliente_id: Optional[int] = None
+    total:      float = Field(0, ge=0)
+    datos:      dict
+
+
+class VentaBorradorOut(VentaBorradorIn):
+    id:             int
+    cliente_nombre: Optional[str] = None
+    actualizado_en: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class VentaOut(BaseModel):
     id:            int
-    cliente_id:    int
+    cliente_id:    Optional[int] = None
+    monto_adeudado: float = 0
+    pagos:         list[PagoVentaOut] = []
     cliente_nombre: Optional[str] = None
     cliente_dni:    Optional[str] = None
     paciente_id:    Optional[int] = None
@@ -897,13 +1024,19 @@ class DocumentoOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 class RegistroClinicoCreate(BaseModel):
-    tipo:     Literal["antiparasitario", "estetica", "complementario"]
+    tipo:     Literal["antiparasitario", "estetica", "complementario", "vacuna", "peso"]
     fecha:    Optional[date] = None
     # Cuándo toca repetirlo. Es lo que mete a la desparasitación en la bandeja
     # de pendientes de recepción, igual que una vacuna.
     proxima_fecha: Optional[date] = None
     producto: Optional[str] = None
     notas:    Optional[str] = None
+    cantidad:     Optional[float] = Field(None, gt=0, le=999999)
+    lote:         Optional[str] = Field(None, max_length=60)
+    validez_dias: Optional[int] = Field(None, ge=1, le=3650)
+    laboratorio:  Optional[str] = Field(None, max_length=120)
+    peso_kg:      Optional[float] = Field(None, gt=0, le=999.99)
+    productos_aplicados: Optional[list[dict]] = None
 
 
 class RegistroClinicoOut(BaseModel):
@@ -914,6 +1047,12 @@ class RegistroClinicoOut(BaseModel):
     proxima_fecha:  Optional[date] = None
     producto:       Optional[str] = None
     notas:          Optional[str] = None
+    cantidad:       Optional[float] = None
+    lote:           Optional[str] = None
+    validez_dias:   Optional[int] = None
+    laboratorio:    Optional[str] = None
+    peso_kg:        Optional[float] = None
+    productos_aplicados: Optional[list[dict]] = None
     registrado_por: Optional[str] = None
     creado_en:      datetime
     documentos:     list[DocumentoOut] = []

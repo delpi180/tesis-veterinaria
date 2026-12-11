@@ -109,6 +109,7 @@ _ACCIONES = {
     ("DELETE", "/api/asistencia/{id}"): "Eliminó una marcación",
     ("POST", "/api/ventas"): "Registró una venta",
     ("POST", "/api/ventas/{id}/anular"): "Anuló una venta",
+    ("POST", "/api/ventas/{id}/pagos"): "Registró un pago",
     ("POST", "/api/dashboard/cierre-caja"): "Cerró la caja del día",
     ("POST", "/api/usuarios"): "Creó un usuario",
     ("PUT", "/api/usuarios/{id}"): "Editó un usuario",

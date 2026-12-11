@@ -9,12 +9,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
-  Alert, Button, Card, Dropdown, Empty, Flex, Form, Input, Modal, Result, Select, Skeleton, Table, Tabs, Tag, Typography,
+  Alert, Button, Card, Dropdown, Empty, Flex, Input, Result, Select, Skeleton, Table, Tabs, Tag, Typography,
 } from 'antd'
 import type { MenuProps, TableColumnsType } from 'antd'
 import {
   ArrowRightOutlined, CalendarOutlined, CloseOutlined, EditOutlined, EllipsisOutlined, EnvironmentOutlined,
-  IdcardOutlined, MedicineBoxOutlined, PhoneOutlined, PlusOutlined, SearchOutlined, WhatsAppOutlined,
+  IdcardOutlined, MailOutlined, MedicineBoxOutlined, PhoneOutlined, PlusOutlined, SearchOutlined, WhatsAppOutlined,
 } from '@ant-design/icons'
 import { BRAND } from '@src/core/color'
 import { MEDIDAS } from '@src/core/medidas'
@@ -26,17 +26,12 @@ import Disposicion from '../components/consulta/Disposicion'
 import MascotaModal from '../components/cliente/MascotaModal'
 import type { Mascota } from '../components/cliente/MascotaModal'
 import CitaModal from '../components/cliente/CitaModal'
+import ClienteModal from '../components/cliente/ClienteModal'
+import type { ClienteDatos } from '../components/cliente/ClienteModal'
 import DrawerMascota from '../components/cliente/DrawerMascota'
 import type { Etiqueta } from '../components/cliente/GestorEtiquetas'
 
-interface Cliente {
-  id: number
-  dni?: string | null
-  nombre: string
-  telefono?: string | null
-  direccion?: string | null
-  etiquetas?: Etiqueta[]
-}
+type Cliente = ClienteDatos
 
 interface Cita { id: number; paciente_id: number; fecha_hora: string; estado: string }
 
@@ -44,13 +39,12 @@ interface VentaCliente {
   id: number
   fecha: string
   total: number
+  monto_adeudado?: number
   metodo_pago?: string | null
   anulada?: boolean
   paciente_nombre?: string | null
   items: { descripcion: string; cantidad: number }[]
 }
-
-interface FormCliente { dni: string; nombre: string; telefono: string; direccion: string }
 
 /** Variables de la clase .tabla-pildoras (index.css); los colores salen de core/color.ts. */
 const estiloPildoras = {
@@ -69,61 +63,6 @@ function enlaceWhatsApp(telefono?: string | null) {
   return `https://wa.me/${tel.length === 9 ? `51${tel}` : tel}`
 }
 
-// ── Edición del dueño ───────────────────────────────────────────────────────
-function ModalEditarCliente({ cliente, onCerrar, onGuardado }: {
-  cliente: Cliente | null
-  onCerrar: () => void
-  onGuardado: (c: Cliente) => void
-}) {
-  const [form] = Form.useForm<FormCliente>()
-  const [guardando, setGuardando] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!cliente) return
-    form.setFieldsValue({
-      dni: cliente.dni ?? '', nombre: cliente.nombre,
-      telefono: cliente.telefono ?? '', direccion: cliente.direccion ?? '',
-    })
-    setError(null); setGuardando(false)
-  }, [cliente, form])
-
-  const guardar = async (v: FormCliente) => {
-    const dni = (v.dni ?? '').trim()
-    const tel = (v.telefono ?? '').replace(/\D/g, '')
-    if (!dni) { setError('El DNI es obligatorio.'); return }
-    if (!/^\d{8}$/.test(dni)) { setError('El DNI debe tener exactamente 8 dígitos.'); return }
-    if (!(v.nombre ?? '').trim()) { setError('El nombre es obligatorio.'); return }
-    if ((v.telefono ?? '').trim() && (tel.length < 6 || tel.length > 12)) {
-      setError('El teléfono debe tener entre 6 y 12 dígitos.'); return
-    }
-    setGuardando(true); setError(null)
-    try {
-      const actualizado = await api.put(`/api/clientes/${cliente!.id}`, {
-        dni: v.dni ?? '', nombre: v.nombre ?? '', telefono: v.telefono ?? '', direccion: v.direccion ?? '',
-      })
-      onGuardado(actualizado)
-    } catch (e) {
-      setError((e as Error).message); setGuardando(false)
-    }
-  }
-
-  return (
-    <Modal
-      open={!!cliente} onCancel={onCerrar} title="Editar dueño" destroyOnHidden
-      okText="Guardar cambios" cancelText="Cancelar" onOk={() => form.submit()} confirmLoading={guardando}
-    >
-      <Form form={form} layout="vertical" onFinish={guardar} requiredMark={false}>
-        <Form.Item name="dni" label="DNI *"><Input inputMode="numeric" autoComplete="off" maxLength={8} /></Form.Item>
-        <Form.Item name="nombre" label="Nombre completo *"><Input autoComplete="off" /></Form.Item>
-        <Form.Item name="telefono" label="Teléfono"><Input inputMode="tel" autoComplete="off" placeholder="Ej: +51 987 654 321" /></Form.Item>
-        <Form.Item name="direccion" label="Dirección"><Input autoComplete="off" /></Form.Item>
-        {error && <Alert type="error" showIcon title={error} />}
-      </Form>
-    </Modal>
-  )
-}
-
 // ── Columna derecha: datos del cliente ──────────────────────────────────────
 function FichaCliente({ cliente, totalMascotas, etiquetas, onEditar, onEtiquetas }: {
   cliente: Cliente
@@ -134,7 +73,8 @@ function FichaCliente({ cliente, totalMascotas, etiquetas, onEditar, onEtiquetas
   onEtiquetas: (ids: number[]) => Promise<void>
 }) {
   const [guardandoEtiquetas, setGuardandoEtiquetas] = useState(false)
-  const wa = enlaceWhatsApp(cliente.telefono)
+  const numeroWa = cliente.whatsapp || cliente.telefono
+  const wa = enlaceWhatsApp(numeroWa)
   const fila = (icono: React.ReactNode, texto: React.ReactNode) => (
     <Flex gap={10} align="flex-start">
       <span style={{ color: BRAND.textSecondary, marginTop: 2 }}>{icono}</span>
@@ -154,10 +94,12 @@ function FichaCliente({ cliente, totalMascotas, etiquetas, onEditar, onEtiquetas
       </Flex>
       <Card variant="borderless" styles={{ body: { borderLeft: `4px solid ${BRAND.primary}`, borderRadius: MEDIDAS.tarjetaRadio } }}>
         <Flex vertical gap={8}>
-          {fila(<IdcardOutlined />, cliente.dni ? `DNI ${cliente.dni}` : <Typography.Text type="secondary">Sin DNI</Typography.Text>)}
-          {fila(<EnvironmentOutlined />, cliente.direccion || <Typography.Text type="secondary">Sin dirección</Typography.Text>)}
+          {fila(<IdcardOutlined />, cliente.dni || <Typography.Text type="secondary">Sin documento</Typography.Text>)}
+          {fila(<EnvironmentOutlined />, [cliente.direccion, cliente.ciudad].filter(Boolean).join(', ') || <Typography.Text type="secondary">Sin dirección</Typography.Text>)}
           {fila(<PhoneOutlined />, cliente.telefono || <Typography.Text type="secondary">Sin teléfono</Typography.Text>)}
-          {fila(<WhatsAppOutlined />, wa ? cliente.telefono : <Typography.Text type="secondary">Sin WhatsApp</Typography.Text>)}
+          {fila(<WhatsAppOutlined />, wa ? numeroWa : <Typography.Text type="secondary">Sin WhatsApp</Typography.Text>)}
+          {fila(<MailOutlined />, cliente.email || <Typography.Text type="secondary">Sin correo</Typography.Text>)}
+          {cliente.observaciones && <Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{cliente.observaciones}</Typography.Text>}
           <Flex justify="space-between" align="center">
             <Typography.Text type="secondary">{totalMascotas} {totalMascotas === 1 ? 'mascota' : 'mascotas'}</Typography.Text>
             {wa ? (
@@ -300,7 +242,7 @@ export default function DetalleCliente() {
   }
 
   const menuFila = (): MenuProps["items"] => {
-    const wa = enlaceWhatsApp(cliente?.telefono)
+    const wa = enlaceWhatsApp(cliente?.whatsapp || cliente?.telefono)
     return [
       { key: 'atender', icon: <MedicineBoxOutlined />, label: 'Atender / Iniciar consulta' },
       { key: 'resumen', icon: <SearchOutlined />, label: 'Resumen, antecedentes y documentos' },
@@ -316,7 +258,7 @@ export default function DetalleCliente() {
     else if (clave === 'agendar') setAgendar(p)
     else if (clave === 'editar') setEditarMascota(p)
     else if (clave === 'wa') {
-      const wa = enlaceWhatsApp(cliente?.telefono)
+      const wa = enlaceWhatsApp(cliente?.whatsapp || cliente?.telefono)
       if (wa) window.open(wa, '_blank', 'noopener,noreferrer')
     }
   }
@@ -326,6 +268,10 @@ export default function DetalleCliente() {
     { title: 'Especie/Grupo', dataIndex: 'especie', key: 'especie' },
     { title: 'Raza/Subgrupo', dataIndex: 'raza', key: 'raza', render: (v: string | null) => v || '—' },
     { title: 'Edad', key: 'edad', render: (_: unknown, p) => edadLegible(p) || '—' },
+    {
+      title: 'Estado', key: 'estado',
+      render: (_: unknown, p) => ({ activo: 'Activo', inactivo: 'Inactivo', fallecido: 'Fallecido' }[p.estado || 'activo']),
+    },
     {
       title: 'Próximo turno', key: 'turno',
       render: (_: unknown, p) => (proximoTurno.get(p.id) ? fechaCorta(proximoTurno.get(p.id)!) : '—'),
@@ -348,7 +294,8 @@ export default function DetalleCliente() {
   ]
 
   const columnasVentas: TableColumnsType<VentaCliente> = [
-    { title: 'Fecha', dataIndex: 'fecha', key: 'fecha', render: (v: string) => fechaCorta(v) },
+    { title: 'Fecha liquidación', dataIndex: 'fecha', key: 'fecha', render: (v: string) => fechaCorta(v) },
+    { title: 'N° comprobante', key: 'numero', render: (_: unknown, v) => `B-${String(v.id).padStart(6, '0')}` },
     {
       title: 'Detalle', key: 'detalle',
       render: (_: unknown, v) => (
@@ -357,11 +304,13 @@ export default function DetalleCliente() {
         </Typography.Text>
       ),
     },
-    { title: 'Mascota', dataIndex: 'paciente_nombre', key: 'mascota', render: (v: string | null) => v || '—' },
-    { title: 'Pago', dataIndex: 'metodo_pago', key: 'pago', render: (v: string | null) => v || '—' },
     {
-      title: 'Total', dataIndex: 'total', key: 'total', align: 'right',
+      title: 'Monto total', dataIndex: 'total', key: 'total', align: 'right',
       render: (t: number, v) => (v.anulada ? <Tag color="red">Anulada</Tag> : soles(t)),
+    },
+    {
+      title: 'Monto adeudado', dataIndex: 'monto_adeudado', key: 'deuda', align: 'right',
+      render: (d: number) => (d > 0 ? <Typography.Text type="danger">{soles(d)}</Typography.Text> : soles(0)),
     },
   ]
 
@@ -467,8 +416,9 @@ export default function DetalleCliente() {
           setEditarMascota(null)
         }}
       />
-      <ModalEditarCliente
-        cliente={editarCliente} onCerrar={() => setEditarCliente(null)}
+      <ClienteModal
+        abierto={!!editarCliente} cliente={editarCliente} etiquetas={todasEtiquetas}
+        onCerrar={() => setEditarCliente(null)}
         onGuardado={act => { setCliente(act); setEditarCliente(null) }}
       />
       <CitaModal

@@ -62,8 +62,10 @@ def _armar_zip(db: Session) -> bytes:
 
         clientes = db.query(Cliente).order_by(Cliente.nombre).all()
         z.writestr("clientes.csv", _csv(
-            ["ID", "DNI", "Nombre", "Teléfono", "Dirección"],
-            [(c.id, c.dni, c.nombre, c.telefono, c.direccion) for c in clientes],
+            ["ID", "DNI", "Nombre", "Teléfono", "Dirección",
+             "Apellido", "Ciudad", "WhatsApp", "Correo", "Observaciones"],
+            [(c.id, c.dni, c.nombre, c.telefono, c.direccion,
+              c.apellido, c.ciudad, c.whatsapp, c.email, c.observaciones) for c in clientes],
         ))
 
         pacientes = (db.query(Paciente)
@@ -117,16 +119,20 @@ def _armar_zip(db: Session) -> bytes:
         productos = db.query(Producto).order_by(Producto.nombre).all()
         z.writestr("inventario.csv", _csv(
             ["ID", "Código", "Nombre", "Categoría", "Proveedor", "Unidad",
-             "Precio", "Stock", "Stock mínimo", "Vence", "Lote", "Activo"],
+             "Precio", "Stock", "Stock mínimo", "Vence", "Lote", "Activo",
+             "Código de barras", "Costo", "IVA %", "Etiquetas", "Instrucciones"],
             [(p.id, p.codigo, p.nombre, p.categoria, p.proveedor, p.unidad,
               p.precio, p.stock, p.stock_minimo, p.fecha_vencimiento, p.lote,
-              p.activo) for p in productos],
+              p.activo, p.codigo_barras, p.costo, p.iva_pct, p.etiquetas,
+              p.instrucciones) for p in productos],
         ))
 
         servicios = db.query(Servicio).order_by(Servicio.nombre).all()
         z.writestr("servicios.csv", _csv(
-            ["ID", "Nombre", "Descripción", "Precio", "Precio variable", "Activo"],
-            [(s.id, s.nombre, s.descripcion, s.precio, s.precio_variable, s.activo)
+            ["ID", "Nombre", "Descripción", "Precio", "Precio variable", "Activo",
+             "Tipo", "Código", "IVA %", "Laboratorio", "Instrucciones"],
+            [(s.id, s.nombre, s.descripcion, s.precio, s.precio_variable, s.activo,
+              s.tipo, s.codigo, s.iva_pct, s.laboratorio, s.instrucciones)
              for s in servicios],
         ))
 
@@ -135,10 +141,10 @@ def _armar_zip(db: Session) -> bytes:
                     .order_by(Venta.fecha.desc()).all())
         z.writestr("ventas.csv", _csv(
             ["Boleta", "Fecha", "Cliente", "Método de pago", "Detalle",
-             "Descuento %", "Total", "Anulada", "Motivo de anulación"],
-            [(f"B-{v.id:06d}", v.fecha, v.cliente_nombre, v.metodo_pago,
+             "Descuento %", "Total", "Anulada", "Motivo de anulación", "Monto adeudado"],
+            [(f"B-{v.id:06d}", v.fecha, v.cliente_nombre or "Venta anónima", v.metodo_pago,
               " | ".join(f"{i.descripcion} x{i.cantidad}" for i in v.items),
-              v.descuento_pct, v.total, v.anulada, v.motivo_anulacion)
+              v.descuento_pct, v.total, v.anulada, v.motivo_anulacion, v.monto_adeudado)
              for v in ventas],
         ))
 

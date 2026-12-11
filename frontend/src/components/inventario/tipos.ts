@@ -18,7 +18,16 @@ export interface Producto {
   lote?: string | null
   estado_vencimiento?: 'vigente' | 'por_vencer' | 'vencido' | null
   dias_para_vencer?: number | null
+  codigo_barras?: string | null
+  costo?: number | null
+  iva_pct?: number
+  etiquetas?: string[] | null
+  instrucciones?: string | null
 }
+
+// En Volki el precio se escribe sin IVA; lo que se cobra (y se guarda) es el precio final.
+export const precioFinal = (neto: number, iva: number) => Math.round(neto * (100 + iva)) / 100
+export const precioNeto = (final: number, iva: number) => Math.round((final * 10000) / (100 + iva)) / 100
 
 // Categorías admitidas por el backend (schemas.ProductoCreate)
 export const CATEGORIAS = ['comida', 'accesorio', 'medicamento'] as const

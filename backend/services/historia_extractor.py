@@ -308,6 +308,19 @@ NO PIERDAS LO DICTADO — dónde va cada cosa:
   procedimiento, hallazgo). Si no sabes en qué campo va, ponlo en "detalle" o en
   "indicaciones" en vez de omitirlo.
 
+ALIMENTACIÓN:
+- "alimentacion_veces_dia": cuántas veces come al día, solo si se dijo.
+- "alimentacion_libre_demanda": true solo si dice que come a libre demanda o que
+  tiene la comida siempre a disposición; si no, null.
+- "alimentacion_observaciones": marca, cambios de dieta o premios, si se dijeron.
+
+"examen_estado" — para cada sistema que anotaste en "examen_particular":
+  "normal" si el veterinario dijo que está normal o sin alteraciones;
+  "alterado" si describió un hallazgo anormal. Sistema no mencionado → null.
+
+"observaciones": solo lo que el veterinario dice como observación o nota aparte
+(carácter, manejo, algo para recordar). No repitas lo que ya va en otro campo.
+
 MAPEO DE ESCALAS CLÍNICAS (opciones cerradas):
 
 hidratacion:
@@ -404,6 +417,8 @@ ESQUEMA JSON (todas las claves; null si no se menciona):
 {{
   "motivo_consulta": str, "tiempo_evolucion": str, "derivado_por": str,
   "detalle": str, "alimentacion_tipo": str, "alimentacion_cantidad_gr": int,
+  "alimentacion_veces_dia": int, "alimentacion_libre_demanda": bool,
+  "alimentacion_observaciones": str,
   "antecedentes": str, "tipo_consulta": str,
   "temperatura_c": num, "peso_kg": num, "frecuencia_cardiaca": int,
   "frecuencia_respiratoria": int, "condicion_corporal": int,
@@ -418,7 +433,8 @@ ESQUEMA JSON (todas las claves; null si no se menciona):
   "diagnostico_definitivo": str, "examenes_solicitados": str,
   "tratamiento_items": [{{"medicamento": str, "dosis": str, "via": str, "frecuencia": str, "duracion": str, "dicho": str}}],
   "vacunas_items": [{{"vacuna": str, "lote": str, "proxima_dosis": str, "dicho": str}}],
-  "indicaciones": str, "pronostico": str, "proxima_cita": str,
+  "examen_estado": {{"<cada sistema de examen_particular>": "normal"|"alterado"}},
+  "indicaciones": str, "observaciones": str, "pronostico": str, "proxima_cita": str,
   "_inferencias": {{"campo": "explicito"|"inferido", ...}},
   "_no_ubicado": [str, ...]
 }}
@@ -463,6 +479,9 @@ def _build_schema() -> dict:
     props = {
         "motivo_consulta": _s(), "tiempo_evolucion": _s(), "derivado_por": _s(),
         "detalle": _s(), "alimentacion_tipo": _s(), "alimentacion_cantidad_gr": _int(),
+        "alimentacion_veces_dia": _int(),
+        "alimentacion_libre_demanda": {"type": ["boolean", "null"]},
+        "alimentacion_observaciones": _s(),
         "antecedentes": _s(), "tipo_consulta": _enum(_CERRADOS["tipo_consulta"]),
         "temperatura_c": _num(), "peso_kg": _num(), "frecuencia_cardiaca": _int(),
         "frecuencia_respiratoria": _int(), "condicion_corporal": _int(),
@@ -471,6 +490,7 @@ def _build_schema() -> dict:
         "hidratacion": _enum(_CERRADOS["hidratacion"]), "pulso": _enum(_CERRADOS["pulso"]),
         "linfonodulos": _s(),
         "examen_particular": _obj({s: _s() for s in _SISTEMAS}),
+        "examen_estado": _obj({s: _enum(["normal", "alterado"]) for s in _SISTEMAS}),
         "diagnostico_presuntivo": _s(), "diagnosticos_diferenciales": _s(),
         "diagnostico_definitivo": _s(), "examenes_solicitados": _s(),
         # "dicho": fragmento literal del dictado, para verificar lo que se oyó
@@ -484,7 +504,8 @@ def _build_schema() -> dict:
             "items": _obj({"vacuna": _s(), "lote": _s(), "proxima_dosis": _s(),
                            "dicho": _s()}),
         },
-        "indicaciones": _s(), "pronostico": _enum(_CERRADOS["pronostico"]),
+        "indicaciones": _s(), "observaciones": _s(),
+        "pronostico": _enum(_CERRADOS["pronostico"]),
         "proxima_cita": _s(),
         # Marca explícito/inferido solo para los campos de opción cerrada
         "_inferencias": _obj({c: _enum(["explicito", "inferido"]) for c in _CERRADOS}),
@@ -646,6 +667,8 @@ _RESPALDO_CLINICO = {
     "pulso":                   r"pulso|femoral",
     "frecuencia_cardiaca":     r"cardiac|\bfc\b|lpm|latido|pulsacion|taquicard|bradicard",
     "frecuencia_respiratoria": r"respirator|\bfr\b|rpm|respiracion|jadeo|taquipne",
+    "alimentacion_libre_demanda": r"libre|disposicion",
+    "alimentacion_veces_dia":  r"veces|vez al|diari|al dia|por dia",
 }
 
 
@@ -744,6 +767,17 @@ _NOMBRES_DE_CASILLA = {
 }
 
 
+# «Corazón sin soplos» ya quedó en el sistema cardiovascular: el nombre del
+# órgano es la casilla, no una palabra que se haya perdido.
+_NOMBRES_DE_SISTEMA = {
+    "tegumentario": "tegumentario pelaje", "cardiovascular": "corazon cardiovascular cardiaco",
+    "respiratorio": "respiratorio pulmones", "digestivo": "digestivo abdomen abdominal estomago",
+    "urinario": "urinario vejiga", "reproductor": "reproductor", "nervioso": "nervioso neurologico",
+    "musculoesqueletico": "musculoesqueletico locomotor", "linfatico": "linfatico ganglios linfonodos",
+    "sentidos": "sentidos oidos orejas", "endocrino": "endocrino",
+}
+
+
 def _palabras_de_los_cerrados(datos: dict) -> str:
     if not isinstance(datos, dict):
         return ""
@@ -752,6 +786,8 @@ def _palabras_de_los_cerrados(datos: dict) -> str:
         extra.append(tabla.get(datos.get(campo) or "", ""))
     # El nombre del campo también cuenta como ubicado: "mucosas rosadas" quedó
     # en mucosas = "rosadas", y la palabra "mucosas" es el nombre de la casilla.
+    hallazgos = datos.get("examen_particular") or {}
+    extra += [p for s, p in _NOMBRES_DE_SISTEMA.items() if hallazgos.get(s)]
     for campo, palabras in _NOMBRES_DE_CASILLA.items():
         if datos.get(campo) not in (None, ""):
             extra.append(palabras)
@@ -931,6 +967,8 @@ def extraer_historia(texto: str, db=None, solo_volki: bool = False,
     _corregir_dosis_por_edad(parsed, texto, today)
     _asegurar_fechas(parsed, texto, today)
     parsed = _limpiar_vacios(parsed)
+    estados, hallazgos = parsed.get("examen_estado") or {}, parsed.get("examen_particular") or {}
+    parsed["examen_estado"] = {s: v for s, v in estados.items() if v and hallazgos.get(s)}
 
     # Lo dictado que ningún campo recogió va a "detalle" para que no se pierda.
     # Se hace al final del post-procesado: compara contra el resultado ya limpio.

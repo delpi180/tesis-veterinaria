@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Alert, Button, Divider, Dropdown, Flex, Form, Grid, Input, Modal, Select, Table, Tabs, Tag, Typography } from 'antd'
+import { Alert, Button, Divider, Dropdown, Flex, Grid, Input, Select, Table, Tabs, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
   ArrowRightOutlined, CloseOutlined, DownloadOutlined, EllipsisOutlined, PlusOutlined, SearchOutlined, SettingOutlined,
@@ -18,6 +18,7 @@ import { useToast } from '../components/Toast'
 import Disposicion from '../components/consulta/Disposicion'
 import ConfirmarEscribiendo from '../components/cliente/ConfirmarEscribiendo'
 import GestorEtiquetas from '../components/cliente/GestorEtiquetas'
+import ClienteModal, { soloNombre } from '../components/cliente/ClienteModal'
 import type { Etiqueta } from '../components/cliente/GestorEtiquetas'
 
 interface MascotaDeCliente { id: number; nombre: string }
@@ -26,8 +27,13 @@ interface Cliente {
   id: number
   dni?: string | null
   nombre: string
+  apellido?: string | null
   telefono?: string | null
+  whatsapp?: string | null
   direccion?: string | null
+  ciudad?: string | null
+  email?: string | null
+  observaciones?: string | null
   pacientes?: MascotaDeCliente[]
   etiquetas?: Etiqueta[]
 }
@@ -62,8 +68,6 @@ interface FilaPaciente {
   proximo_turno?: string | null
 }
 
-interface FormCliente { dni: string; nombre: string; telefono: string; direccion: string }
-
 const TAMANO_INICIAL = 10
 const OPCIONES_TAMANO = [10, 25, 50]
 const fechaCorta = (iso: string) =>
@@ -79,67 +83,6 @@ const estiloPildoras = {
   '--fila-bg': BRAND.panel,
   '--fila-bg-hover': BRAND.border,
 } as React.CSSProperties
-
-// ── Alta de cliente ─────────────────────────────────────────────────────────
-function ModalNuevoCliente({ abierto, onCerrar, onCreado }: {
-  abierto: boolean
-  onCerrar: () => void
-  onCreado: (nuevo: Cliente) => void
-}) {
-  const [form] = Form.useForm<FormCliente>()
-  const [guardando, setGuardando] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (abierto) { form.resetFields(); setError(null); setGuardando(false) }
-  }, [abierto, form])
-
-  const guardar = async (valores: FormCliente) => {
-    const dni = (valores.dni ?? '').trim()
-    const tel = (valores.telefono ?? '').replace(/\D/g, '')
-    if (!dni) { setError('El DNI es obligatorio.'); return }
-    if (!/^\d{8}$/.test(dni)) { setError('El DNI debe tener exactamente 8 dígitos.'); return }
-    if (!(valores.nombre ?? '').trim()) { setError('El nombre es obligatorio.'); return }
-    if ((valores.telefono ?? '').trim() && (tel.length < 6 || tel.length > 12)) {
-      setError('El teléfono debe tener entre 6 y 12 dígitos.'); return
-    }
-    setGuardando(true); setError(null)
-    try {
-      const nuevo = await api.post('/api/clientes/', {
-        dni: valores.dni ?? '', nombre: valores.nombre ?? '',
-        telefono: valores.telefono ?? '', direccion: valores.direccion ?? '',
-      })
-      onCreado(nuevo)
-    } catch (e) {
-      setError((e as Error).message)
-      setGuardando(false)
-    }
-  }
-
-  return (
-    <Modal
-      open={abierto} onCancel={onCerrar} title="Nuevo dueño / propietario"
-      okText="Guardar cliente" cancelText="Cancelar" destroyOnHidden
-      onOk={() => form.submit()} confirmLoading={guardando}
-    >
-      <Form form={form} layout="vertical" onFinish={guardar} requiredMark={false}>
-        <Form.Item name="dni" label="DNI *">
-          <Input placeholder="Ej: 12345678" inputMode="numeric" autoComplete="off" maxLength={8} />
-        </Form.Item>
-        <Form.Item name="nombre" label="Nombre completo *">
-          <Input placeholder="Ej: María González" autoComplete="off" />
-        </Form.Item>
-        <Form.Item name="telefono" label="Teléfono">
-          <Input placeholder="Ej: +51 987 654 321" inputMode="tel" autoComplete="off" />
-        </Form.Item>
-        <Form.Item name="direccion" label="Dirección">
-          <Input placeholder="Ej: Av. Principal 45" autoComplete="off" />
-        </Form.Item>
-        {error && <Alert type="error" showIcon title={error} />}
-      </Form>
-    </Modal>
-  )
-}
 
 // ── Vista principal ─────────────────────────────────────────────────────────
 export default function Clientes() {
@@ -177,7 +120,7 @@ export default function Clientes() {
 
   // ── Pacientes
   const [busquedaPac, setBusquedaPac] = useState('')
-  const [estado, setEstado] = useState<'activo' | 'inactivo' | 'todos'>('activo')
+  const [estado, setEstado] = useState<'activo' | 'inactivo' | 'fallecido' | 'todos'>('activo')
   const [especie, setEspecie] = useState<string | undefined>()
   const [raza, setRaza] = useState<string | undefined>()
   const [especies, setEspecies] = useState<string[]>([])
@@ -332,10 +275,11 @@ export default function Clientes() {
         if (todos.length === 0) { toast.error('No hay clientes para exportar.'); return }
         await salir(
           'Clientes',
-          ['DNI', 'Nombre', 'Teléfono', 'Dirección', 'Mascotas', 'Etiquetas'],
+          ['Documento', 'Nombre', 'Apellido', 'Teléfono', 'WhatsApp', 'Correo', 'Dirección', 'Ciudad', 'Mascotas', 'Etiquetas', 'Observaciones'],
           todos.map(c => [
-            c.dni ?? '', c.nombre, c.telefono ?? '', c.direccion ?? '',
-            (c.pacientes ?? []).map(p => p.nombre).join(', '), (c.etiquetas ?? []).map(e => e.nombre).join(', '),
+            c.dni ?? '', soloNombre(c), c.apellido ?? '', c.telefono ?? '', c.whatsapp ?? '', c.email ?? '',
+            c.direccion ?? '', c.ciudad ?? '', (c.pacientes ?? []).map(p => p.nombre).join(', '),
+            (c.etiquetas ?? []).map(e => e.nombre).join(', '), c.observaciones ?? '',
           ]),
         )
         toast.success(`${todos.length} cliente(s) exportado(s).`)
@@ -693,6 +637,7 @@ export default function Clientes() {
           options={[
             { value: 'activo', label: 'Activo' },
             { value: 'inactivo', label: 'Inactivo' },
+            { value: 'fallecido', label: 'Fallecido' },
             { value: 'todos', label: 'Todos' },
           ]}
         />
@@ -745,7 +690,7 @@ export default function Clientes() {
         </Button>
       </Flex>
 
-      <ModalNuevoCliente abierto={mostrarAlta} onCerrar={() => setMostrarAlta(false)} onCreado={alCrear} />
+      <ClienteModal abierto={mostrarAlta} etiquetas={etiquetas} onCerrar={() => setMostrarAlta(false)} onGuardado={alCrear} />
       <GestorEtiquetas
         abierto={gestionando} etiquetas={etiquetas} onCerrar={() => setGestionando(false)}
         onCambio={() => { cargarEtiquetas(); cargar(busqueda, pagina, tamano, etiquetaIds) }}

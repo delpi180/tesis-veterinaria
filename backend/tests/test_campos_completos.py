@@ -95,6 +95,9 @@ def test_historia_clinica_campos_completos(client, admin, doctor):
             "transcripcion": "Dictado de voz del doctor detallando constantes y tratamiento...",
             "datos_ia": {"analisis_gpt": "campos procesados correctamente"},
             
+            "alimentacion_observaciones": "Cambio de marca hace poco",
+            "hidratacion_estado": "normal",
+
             "segundos_registro": 120,
             "metodo_registro": "ia"
         }
@@ -132,13 +135,16 @@ def test_historia_clinica_campos_completos(client, admin, doctor):
         assert float(got["peso_kg"]) == payload["peso_kg"]
         assert got["frecuencia_cardiaca"] == payload["frecuencia_cardiaca"]
         assert got["frecuencia_respiratoria"] == payload["frecuencia_respiratoria"]
-        assert got["condicion_corporal"] == payload["condicion_corporal"]
+        assert got["condicion_corporal"] == str(payload["condicion_corporal"])
         assert got["mucosas"] == payload["mucosas"]
         assert got["tllc"] == payload["tllc"]
         assert got["estado_sensorio"] == payload["estado_sensorio"]
         assert got["hidratacion"] == payload["hidratacion"]
         assert got["pulso"] == payload["pulso"]
         assert got["linfonodulos"] == payload["linfonodulos"]
+
+        assert got["alimentacion_observaciones"] == payload["alimentacion_observaciones"]
+        assert got["hidratacion_estado"] == payload["hidratacion_estado"]
 
         # Validaciones de EOP (sistemas)
         assert got["examen_particular"] == payload["examen_particular"]

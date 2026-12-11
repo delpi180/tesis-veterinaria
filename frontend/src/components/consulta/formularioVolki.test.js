@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   armarPayloadConsulta, buildPayload, formFromHistoria, formularioVacio,
-  normalizarBorrador, ESTADOS_SISTEMA_VOLKI, edadLegible, proximasDosis, ultimoPeso,
+  normalizarBorrador, ESTADOS_SISTEMA_VOLKI, edadLegible, proximasDosis, ultimoPeso, mezclarDatosIA, conDuracion,
 } from '@src/utils/historiaClinica'
 
 // El formulario nuevo guarda cuatro cosas que la consulta no tenía: veces al
@@ -130,5 +130,76 @@ describe('columna derecha del paciente', () => {
       { id: 1, vacunas_items: [{ vacuna: 'Rabia', proxima_dosis: '2026-11-05' }, { vacuna: 'Vieja', proxima_dosis: '2026-01-01' }] },
     ]
     expect(proximasDosis(historias, '2026-10-21')).toEqual([{ vacuna: 'Rabia', fecha: '2026-11-05' }])
+  })
+})
+
+// Lo que entiende la IA (códigos y sistemas agrupados) tiene que caer en las casillas de Volki
+describe('dictado volcado a las casillas de Volki', () => {
+  const volcar = datos => mezclarDatosIA(formBase(), datos, [], true)
+
+  it('mucosas, hidratación y alimentación quedan como texto de Volki', () => {
+    const f = volcar({ mucosas: 'palidas', hidratacion: 'leve_5', alimentacion_tipo: 'balanceado premium' })
+    expect(f.mucosas).toBe('Pálidas')
+    expect(f.hidratacion).toBe('Deshidratación leve (5%)')
+    expect(f.hidratacion_estado).toBe('alterado')
+    expect(f.alimentacion_tipo).toBe('Balanceado')
+    expect(f.alimentacion_observaciones).toBe('balanceado premium')
+  })
+
+  it('«sentidos» se reparte entre ojos y oídos, y «endocrino» va a observaciones', () => {
+    const f = volcar({ examen_particular: { sentidos: 'secreción en ambos oídos', endocrino: 'tiroides normal' } })
+    expect(f.examen_particular.oidos.detalle).toBe('secreción en ambos oídos')
+    expect(f.examen_particular.ojos.detalle).toBe('')
+    expect(f.observaciones).toContain('Endocrino: tiroides normal')
+  })
+
+  it('la receta pasa a frecuencia y duración con unidad; la vía no se pierde', () => {
+    const [t] = volcar({
+      tratamiento_items: [{ medicamento: 'Amoxicilina', dosis: '1 tableta', via: 'oral', frecuencia: 'cada 12 horas', duracion: '7 días' }],
+    }).tratamiento_items
+    expect(t.dosis).toBe('1 tableta, vía oral')
+    expect([t.frecuencia_valor, t.frecuencia_unidad]).toEqual(['12', 'horas'])
+    expect([t.duracion_valor, t.duracion_unidad]).toEqual(['7', 'días'])
+  })
+
+  it('semanas se convierten en días para el seguimiento y el crónico no tiene fin', () => {
+    expect(conDuracion('2', 'semanas').duracion_dias).toBe(14)
+    const p = buildPayload({
+      ...formBase(), tratamiento_items: [{ medicamento: 'Fenobarbital', duracion_dias: 30, cronico: true }],
+    })
+    expect(p.tratamiento_items[0].duracion_dias).toBeNull()
+    expect(p.tratamiento_items[0].cronico).toBe(true)
+  })
+
+  it('al corregir una consulta antigua se conservan los sistemas que ya no se piden', () => {
+    const f = formFromHistoria({
+      id: 1, mucosas: 'rosadas', hidratacion: 'normal', condicion_corporal: 5,
+      examen_particular: { endocrino: { estado: 'normal', detalle: '' } },
+    })
+    expect([f.mucosas, f.hidratacion, f.hidratacion_estado, f.condicion_corporal]).toEqual(['Rosadas', 'Normal', 'normal', '5'])
+    expect(buildPayload(f).examen_particular.endocrino).toEqual({ estado: 'normal', detalle: null })
+  })
+})
+
+describe('la IA llena las mismas casillas que se llenan a mano', () => {
+  const r = mezclarDatosIA(formBase(), {
+    alimentacion_veces_dia: 2, alimentacion_libre_demanda: true, alimentacion_observaciones: 'premios a diario',
+    observaciones: 'muerde al revisar',
+    examen_particular: { cardiovascular: 'sin soplos', digestivo: 'dolor abdominal' },
+    examen_estado: { cardiovascular: 'normal', digestivo: 'alterado' },
+    tratamiento_items: [{ medicamento: 'Benazepril', frecuencia: 'cada 24 horas', duracion: 'de por vida' }],
+  }, [], true)
+
+  it('alimentación y observaciones', () => {
+    expect(String(r.alimentacion_veces_dia)).toBe('2')
+    expect(r.alimentacion_libre_demanda).toBe(true)
+    expect(r.alimentacion_observaciones).toBe('premios a diario')
+    expect(r.observaciones).toContain('muerde al revisar')
+  })
+
+  it('Normal / Anormal de cada sistema y tratamiento crónico', () => {
+    expect(r.examen_particular.cardiovascular).toEqual({ estado: 'normal', detalle: 'sin soplos' })
+    expect(r.examen_particular.digestivo.estado).toBe('alterado')
+    expect(r.tratamiento_items[0].cronico).toBe(true)
   })
 })

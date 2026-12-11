@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { clinicaActual } from '../../services/clinica'
 import { PDF_MARCA } from '@src/core/color'
-import { fmtFecha, fmtHora, fmtMoneda, metodoLabel, nroBoleta, type ClienteInfo, type Venta } from './tipos'
+import { fmtFecha, fmtHora, fmtMoneda, metodoLabel, nroBoleta, nombreCliente, type ClienteInfo, type Venta } from './tipos'
 
 const ultimaY = (doc: jsPDF) => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
 
@@ -46,7 +46,7 @@ export function reporteVentasPDF(ventas: Venta[], rango: { desde: string; hasta:
     body: ventas.map(v => [
       nroBoleta(v.id),
       `${fmtFecha(v.fecha)} ${fmtHora(v.fecha)}`,
-      v.cliente_nombre ?? `Cliente #${v.cliente_id}`,
+      nombreCliente(v),
       v.items.map(it => `${it.descripcion} ×${it.cantidad}`).join(', '),
       fmtMoneda(v.total),
     ]),
@@ -97,7 +97,7 @@ export function generarBoleta(venta: Venta, cliente: ClienteInfo | null) {
   const fecha = new Date(venta.fecha)
   let y = 40
   doc.setFont('helvetica', 'bold'); doc.text('Cliente:', 14, y)
-  doc.setFont('helvetica', 'normal'); doc.text(cliente?.nombre ?? `Cliente #${venta.cliente_id}`, 36, y)
+  doc.setFont('helvetica', 'normal'); doc.text(cliente?.nombre ?? nombreCliente(venta), 36, y)
   doc.setFont('helvetica', 'bold'); doc.text('Fecha:', W - 70, y)
   doc.setFont('helvetica', 'normal')
   doc.text(`${fecha.toLocaleDateString('es-MX')} ${fmtHora(venta.fecha)}`, W - 56, y)
@@ -107,7 +107,7 @@ export function generarBoleta(venta: Venta, cliente: ClienteInfo | null) {
     doc.setFont('helvetica', 'normal'); doc.text(metodoLabel(venta.metodo_pago), W - 56, y)
   }
   if (cliente?.dni) {
-    doc.setFont('helvetica', 'bold'); doc.text('DNI:', 14, y)
+    doc.setFont('helvetica', 'bold'); doc.text('Doc.:', 14, y)
     doc.setFont('helvetica', 'normal'); doc.text(String(cliente.dni), 36, y)
   }
   if (cliente?.telefono) {
@@ -120,7 +120,7 @@ export function generarBoleta(venta: Venta, cliente: ClienteInfo | null) {
     head: [['#', 'Descripción', 'Tipo', 'Cant.', 'P. Unit.', 'Subtotal']],
     body: venta.items.map((it, i) => [
       i + 1,
-      it.descripcion,
+      [it.descripcion, it.paciente_nombre, it.descuento_pct ? `-${it.descuento_pct}%` : null].filter(Boolean).join(' · '),
       it.tipo === 'servicio' ? 'Servicio' : 'Producto',
       it.cantidad,
       fmtMoneda(it.precio_unitario),
@@ -153,6 +153,11 @@ export function generarBoleta(venta: Venta, cliente: ClienteInfo | null) {
   doc.setFontSize(11); doc.setFont('helvetica', 'bold')
   doc.text('TOTAL:', W - 80, finY + 8)
   doc.text(fmtMoneda(venta.total), W - 18, finY + 8, { align: 'right' })
+  if (Number(venta.monto_adeudado) > 0) {
+    doc.setFontSize(10)
+    doc.text('Saldo pendiente:', W - 80, finY + 19)
+    doc.text(fmtMoneda(venta.monto_adeudado!), W - 18, finY + 19, { align: 'right' })
+  }
 
   doc.setTextColor(150, 150, 150)
   doc.setFontSize(8); doc.setFont('helvetica', 'normal')

@@ -201,6 +201,7 @@ def agregar_paciente(
     paciente = Paciente(
         **payload.model_dump(), cliente_id=cliente_id,
         registrado_por=usuario.nombre if usuario else None,
+        activo=payload.estado == "activo",
     )
     db.add(paciente)
     db.commit()

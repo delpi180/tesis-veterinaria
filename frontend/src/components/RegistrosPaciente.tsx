@@ -1,67 +1,92 @@
+/**
+ * Pestañas de la ficha (Vacunas, Antiparasitarios, Estética, M. Complementarios
+ * y Peso) con las mismas columnas y los mismos campos que Volki
+ * (docs/VOLKI_CAMPOS.md): tabla + «Nuevo» que abre el formulario.
+ */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Card, Empty, Flex, Input, Select, Skeleton, Space, Table, Tooltip, Typography } from 'antd'
+import { Alert, AutoComplete, Button, Col, Empty, Flex, Input, InputNumber, Modal, Row, Skeleton, Table, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { DeleteOutlined, EyeOutlined, PaperClipOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined, PaperClipOutlined, PlusOutlined } from '@ant-design/icons'
 import { api, authHeaders } from '../services/api'
 import { useToast } from './Toast'
 import { useConfirmar } from './Confirmar'
+import TablaProductos from './consulta/TablaProductos'
+import type { ProductoInventario } from './consulta/TablaProductos'
+import { hoyISOPeru } from '@src/utils/historiaClinica'
+import type { ItemProductoAplicado } from '@src/utils/historiaClinica'
 import { ESTADO } from '@src/core/color'
 
 const { Text } = Typography
-
 const BASE_URL = import.meta.env.VITE_API_URL ?? ''
 
+export type TipoRegistro = 'vacuna' | 'antiparasitario' | 'estetica' | 'complementario' | 'peso'
+
 interface Documento { id: number; nombre: string }
-interface Registro {
-  id: number; fecha: string; producto?: string | null; notas?: string | null
-  proxima_fecha?: string | null; documentos?: Documento[]
+export interface Registro {
+  id: number; tipo: TipoRegistro; fecha: string
+  producto?: string | null; notas?: string | null; proxima_fecha?: string | null
+  cantidad?: number | null; lote?: string | null; validez_dias?: number | null; peso_kg?: number | null
+  documentos?: Documento[]
+  laboratorio?: string | null
 }
-interface EntradaCatalogo { nombre: string; intervalo_dias?: number | null }
+
+/** Fila que viene de una consulta (vacuna o peso anotados allí): se ve, pero se corrige en la consulta. */
+export interface FilaDeConsulta {
+  fecha: string
+  producto?: string | null
+  proxima_fecha?: string | null
+  peso_kg?: number | null
+}
+
+type Fila = Partial<Registro> & { clave: string; fecha: string; deConsulta?: boolean }
+
+interface FormRegistro {
+  fecha: string; producto: string; cantidad: number | null; lote: string
+  validez_dias: number | null; peso_kg: number | null; notas: string; laboratorio: string
+}
+
+const CONFIG: Record<TipoRegistro, {
+  titulo: string; etiqueta: string; catalogo?: string
+  conCantidad?: boolean; conLote?: boolean; conValidez?: boolean; conProductos?: boolean; conArchivo?: boolean
+}> = {
+  vacuna: { titulo: 'Detalle de vacunación', etiqueta: 'Vacuna', catalogo: 'vacunas', conCantidad: true, conLote: true, conValidez: true, conProductos: true },
+  antiparasitario: { titulo: 'Detalle de desparasitación', etiqueta: 'Antiparasitario', catalogo: 'antiparasitarios', conCantidad: true, conValidez: true, conProductos: true },
+  estetica: { titulo: 'Detalle de atención', etiqueta: 'Servicio', conValidez: true, conProductos: true },
+  complementario: { titulo: 'Detalle de método complementario', etiqueta: 'Método', conArchivo: true, conProductos: true },
+  peso: { titulo: 'Nuevo peso', etiqueta: 'Peso' },
+}
 
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 const fmtFecha = (iso: string) => new Date(iso + (iso.length === 10 ? 'T00:00:00' : '')).toLocaleDateString('es-PE', {
-  day: '2-digit', month: 'short', year: 'numeric',
+  day: '2-digit', month: 'short', year: 'numeric', timeZone: iso.length === 10 ? undefined : 'America/Lima',
 })
-const hoyStr = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-/** Se compara como texto ISO para no meter husos horarios en una fecha simple. */
-const vencida = (iso?: string | null) => !!iso && iso < hoyStr()
+const vacio = (): FormRegistro => ({
+  fecha: hoyISOPeru(), producto: '', cantidad: null, lote: '', validez_dias: null, peso_kg: null, notas: '', laboratorio: '',
+})
 
-const PLACEHOLDER: Record<string, string> = {
-  antiparasitario: 'Ej. Bravecto, Drontal…',
-  estetica: 'Ej. Baño, corte, limpieza dental…',
-  complementario: 'Ej. Citología, ecografía, hemograma…',
-}
+interface EntradaCatalogo { nombre: string; intervalo_dias?: number | null; tipo?: string; laboratorio?: string | null }
 
-/**
- * Registro simple por mascota para antiparasitarios, estética y exámenes complementarios.
- * tipo: 'antiparasitario' | 'estetica' | 'complementario'
- */
-export default function RegistrosPaciente({ pacienteId, tipo, labelProducto = 'Producto' }: {
+export default function RegistrosPaciente({ pacienteId, tipo, deConsultas = [], onCambio }: {
   pacienteId: number | string
-  tipo: 'antiparasitario' | 'estetica' | 'complementario' | string
-  labelProducto?: string
+  tipo: TipoRegistro
+  deConsultas?: FilaDeConsulta[]
+  /** Avisa a la ficha para que actualice la línea de tiempo. */
+  onCambio?: () => void
 }) {
+  const cfg = CONFIG[tipo]
   const confirmar = useConfirmar()
   const toast = useToast()
-  const esComplementario = tipo === 'complementario'
-  // Cuándo toca repetirlo: es lo que hace que la desparasitación entre en la
-  // bandeja de pendientes de recepción.
-  const esAntiparasitario = tipo === 'antiparasitario'
 
   const [items, setItems] = useState<Registro[]>([])
   const [cargando, setCargando] = useState(true)
-  const [fecha, setFecha] = useState(hoyStr())
-  const [proximaFecha, setProximaFecha] = useState('')
-  const [catalogo, setCatalogo] = useState<EntradaCatalogo[]>([])
-  const [producto, setProducto] = useState('')
-  const [notas, setNotas] = useState('')
+  const [abierto, setAbierto] = useState(false)
+  const [form, setForm] = useState<FormRegistro>(vacio)
+  const [aplicados, setAplicados] = useState<ItemProductoAplicado[]>([])
   const [archivo, setArchivo] = useState<File | null>(null)
-  const [inputArchivo, setInputArchivo] = useState(0)   // cambia la `key` para vaciar el campo de archivo
+  const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
-  const [abriendoId, setAbriendoId] = useState<number | null>(null)
+  const [catalogo, setCatalogo] = useState<EntradaCatalogo[]>([])
+  const [productos, setProductos] = useState<ProductoInventario[]>([])
 
   const cargar = useCallback(async () => {
     setCargando(true)
@@ -75,36 +100,65 @@ export default function RegistrosPaciente({ pacienteId, tipo, labelProducto = 'P
   }, [pacienteId, tipo, toast])
   useEffect(() => { if (pacienteId) cargar() }, [pacienteId, cargar])
 
+  // Catálogo e inventario se piden recién al abrir el formulario
   useEffect(() => {
-    if (!esAntiparasitario) return
-    api.get('/api/catalogos/antiparasitarios')
-      .then((c: EntradaCatalogo[]) => setCatalogo(Array.isArray(c) ? c : []))
-      .catch(() => setCatalogo([]))
-  }, [esAntiparasitario])
-
-  // Al elegir un producto del catálogo se propone la próxima fecha con su
-  // intervalo habitual; se puede corregir a mano.
-  const elegirProducto = (nombre: string) => {
-    setProducto(nombre)
-    const entrada = catalogo.find(c => c.nombre === nombre)
-    if (entrada?.intervalo_dias) {
-      const base = new Date(fecha || hoyStr())
-      if (!isNaN(base.getTime())) {
-        base.setDate(base.getDate() + entrada.intervalo_dias)
-        setProximaFecha(base.toISOString().slice(0, 10))
-      }
+    if (!abierto) return
+    if (cfg.catalogo) {
+      api.get(`/api/catalogos/${cfg.catalogo}`)
+        .then((c: EntradaCatalogo[]) => setCatalogo(Array.isArray(c) ? c : []))
+        .catch(() => setCatalogo([]))
     }
+    // Los métodos son los que se cargaron en Productos → M. Complementarios
+    if (tipo === 'complementario') {
+      api.get('/api/servicios/')
+        .then((s: EntradaCatalogo[]) => setCatalogo(Array.isArray(s) ? s.filter(x => x.tipo === 'complementario') : []))
+        .catch(() => setCatalogo([]))
+    }
+    if (cfg.conProductos) {
+      api.get('/api/productos/?limit=2000')
+        .then((p: ProductoInventario[]) => setProductos(Array.isArray(p) ? p : []))
+        .catch(() => setProductos([]))
+    }
+  }, [abierto, cfg, tipo])
+
+  const cambiar = (cambios: Partial<FormRegistro>) => setForm(f => ({ ...f, ...cambios }))
+  const abrir = () => { setForm(vacio()); setAplicados([]); setArchivo(null); setError(null); setAbierto(true) }
+
+  // Al elegir del catálogo se propone la validez habitual; se puede corregir
+  const elegir = (nombre: string) => {
+    const entrada = catalogo.find(c => c.nombre === nombre)
+    cambiar({
+      producto: nombre,
+      ...(entrada?.intervalo_dias ? { validez_dias: entrada.intervalo_dias } : {}),
+      ...(entrada?.laboratorio ? { laboratorio: entrada.laboratorio } : {}),
+    })
   }
 
-  const agregar = async () => {
-    if (!producto.trim() && !notas.trim()) { toast.error('Ingresa al menos el producto o una nota.'); return }
-    setGuardando(true)
+  const falta = (): string | null => {
+    if (!form.fecha) return 'Pon la fecha.'
+    if (tipo === 'peso') return form.peso_kg ? null : 'Pon el peso.'
+    if (!form.producto.trim()) return `Completa el campo «${cfg.etiqueta}».`
+    if (cfg.conCantidad && !form.cantidad) return 'Pon la cantidad aplicada.'
+    return null
+  }
+
+  const guardar = async () => {
+    const aviso = falta()
+    if (aviso) { setError(aviso); return }
+    setGuardando(true); setError(null)
     try {
-      let nuevo: Registro = await api.post(`/api/pacientes/${pacienteId}/registros/`, {
-        tipo, fecha, producto: producto.trim() || null, notas: notas.trim() || null,
-        proxima_fecha: esAntiparasitario ? (proximaFecha || null) : null,
+      const nuevo: Registro = await api.post(`/api/pacientes/${pacienteId}/registros/`, {
+        tipo, fecha: form.fecha,
+        producto: form.producto.trim() || null,
+        notas: form.notas.trim() || null,
+        cantidad: form.cantidad,
+        lote: form.lote.trim() || null,
+        validez_dias: form.validez_dias,
+        peso_kg: form.peso_kg,
+        productos_aplicados: aplicados.length ? aplicados : null,
+        laboratorio: form.laboratorio.trim() || null,
       })
-      if (esComplementario && archivo) {
+      if (cfg.conArchivo && archivo) {
         const fd = new FormData()
         fd.append('archivo', archivo)
         const res = await fetch(`${BASE_URL}/api/pacientes/${pacienteId}/registros/${nuevo.id}/documento`, {
@@ -113,23 +167,20 @@ export default function RegistrosPaciente({ pacienteId, tipo, labelProducto = 'P
         if (!res.ok) {
           const b = await res.json().catch(() => ({}))
           toast.error(b?.detail ?? 'El registro se guardó, pero el archivo no se pudo adjuntar.')
-        } else {
-          nuevo = await res.json()
         }
       }
-      setItems(prev => [nuevo, ...prev])
-      setProducto(''); setNotas(''); setFecha(hoyStr()); setArchivo(null); setProximaFecha(''); setInputArchivo(k => k + 1)
+      setAbierto(false)
       toast.success('Registro agregado.')
+      await cargar()
+      onCambio?.()
     } catch (e) {
-      toast.error(mensajeDe(e))
+      setError(mensajeDe(e))
     } finally {
       setGuardando(false)
     }
   }
 
-  // Ver/descargar el archivo adjunto (blob autenticado, igual que Documentos).
   const abrirDocumento = async (doc: Documento) => {
-    setAbriendoId(doc.id)
     try {
       const res = await fetch(`${BASE_URL}/api/pacientes/${pacienteId}/documentos/${doc.id}/descargar`, { headers: authHeaders() })
       if (!res.ok) throw new Error(`No se pudo abrir (HTTP ${res.status})`)
@@ -138,23 +189,10 @@ export default function RegistrosPaciente({ pacienteId, tipo, labelProducto = 'P
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (e) {
       toast.error(mensajeDe(e))
-    } finally {
-      setAbriendoId(null)
     }
   }
 
-  const eliminarDocumento = async (it: Registro, doc: Documento) => {
-    if (!await confirmar({ titulo: 'Eliminar archivo', mensaje: `Se borrará "${doc.nombre}" de este registro.`, confirmarTexto: 'Eliminar' })) return
-    try {
-      await api.del(`/api/pacientes/${pacienteId}/documentos/${doc.id}`)
-      setItems(prev => prev.map(x => x.id === it.id ? { ...x, documentos: (x.documentos || []).filter(d => d.id !== doc.id) } : x))
-      toast.success('Archivo eliminado.')
-    } catch (e) {
-      toast.error(mensajeDe(e))
-    }
-  }
-
-  const eliminar = async (it: Registro) => {
+  const eliminar = async (fila: Fila) => {
     if (!await confirmar({
       titulo: 'Eliminar registro',
       mensaje: 'Se borrará este registro clínico y los archivos que tenga adjuntos.',
@@ -162,83 +200,174 @@ export default function RegistrosPaciente({ pacienteId, tipo, labelProducto = 'P
       confirmarTexto: 'Eliminar',
     })) return
     try {
-      await api.del(`/api/pacientes/${pacienteId}/registros/${it.id}`)
-      setItems(prev => prev.filter(x => x.id !== it.id))
+      await api.del(`/api/pacientes/${pacienteId}/registros/${fila.id}`)
       toast.success('Registro eliminado.')
+      await cargar()
+      onCambio?.()
     } catch (e) {
       toast.error(mensajeDe(e))
     }
   }
 
-  const campo = (etiqueta: string, id: string, hijo: React.ReactNode, ancho?: number) => (
-    <Flex vertical gap={4} style={ancho ? { width: ancho } : { flex: 1, minWidth: 160 }}>
-      <label htmlFor={id}><Text type="secondary" strong style={{ fontSize: 12 }}>{etiqueta}</Text></label>
-      {hijo}
-    </Flex>
-  )
+  const filas: Fila[] = [
+    ...items.map(r => ({ ...r, clave: `r${r.id}` })),
+    ...deConsultas.map((c, i) => ({ ...c, clave: `c${i}`, deConsulta: true })),
+  ].sort((a, b) => b.fecha.slice(0, 10).localeCompare(a.fecha.slice(0, 10)))
 
-  const columnas: TableColumnsType<Registro> = [
-    { title: 'Fecha', dataIndex: 'fecha', render: (f: string) => <Text type="secondary" style={{ whiteSpace: 'nowrap' }}>{fmtFecha(f)}</Text> },
-    { title: labelProducto, dataIndex: 'producto', render: (p?: string | null) => <Text strong>{p || '—'}</Text> },
-    ...(esAntiparasitario ? [{
-      title: 'Próxima', key: 'prox',
-      render: (_: unknown, it: Registro) => it.proxima_fecha
-        ? <Text strong={vencida(it.proxima_fecha)} style={{ whiteSpace: 'nowrap', color: vencida(it.proxima_fecha) ? ESTADO.peligro : undefined }}>
-            {fmtFecha(it.proxima_fecha)}{vencida(it.proxima_fecha) ? ' · vencida' : ''}
-          </Text>
-        : <Text type="secondary">—</Text>,
-    }] : []),
-    { title: 'Notas', dataIndex: 'notas', render: (n?: string | null) => <Text type="secondary">{n || '—'}</Text> },
-    ...(esComplementario ? [{
-      title: 'Archivo', key: 'archivo',
-      render: (_: unknown, it: Registro) => (it.documentos || []).length === 0 ? <Text type="secondary">—</Text> : (
-        <Flex vertical gap={4}>
-          {(it.documentos || []).map(doc => (
-            <Flex key={doc.id} align="center" gap={4}>
-              <PaperClipOutlined />
-              <Text ellipsis style={{ maxWidth: 140, fontSize: 12 }} title={doc.nombre}>{doc.nombre}</Text>
-              <Tooltip title="Ver / descargar"><Button size="small" type="text" icon={<EyeOutlined />} loading={abriendoId === doc.id} aria-label="Ver archivo" onClick={() => abrirDocumento(doc)} /></Tooltip>
-              <Tooltip title="Eliminar archivo"><Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="Eliminar archivo" onClick={() => eliminarDocumento(it, doc)} /></Tooltip>
-            </Flex>
-          ))}
-        </Flex>
-      ),
-    }] : []),
-    {
-      title: '', key: 'acc', align: 'right', width: 56,
-      render: (_, it) => <Tooltip title="Eliminar"><Button type="text" danger icon={<DeleteOutlined />} aria-label="Eliminar registro" onClick={() => eliminar(it)} /></Tooltip>,
+  const colFecha = { title: 'Fecha', key: 'fecha', render: (_: unknown, f: Fila) => <Text style={{ whiteSpace: 'nowrap' }}>{fmtFecha(f.fecha)}</Text> }
+  const colProducto = (title: string) => ({
+    title, key: 'producto', render: (_: unknown, f: Fila) => <Text strong>{f.producto || '—'}</Text>,
+  })
+  const colValido = (title: string) => ({
+    title, key: 'valido', render: (_: unknown, f: Fila) => {
+      if (!f.proxima_fecha) return <Text type="secondary">—</Text>
+      const vencida = f.proxima_fecha < hoyISOPeru()
+      return <Text style={{ whiteSpace: 'nowrap', color: vencida ? ESTADO.peligro : undefined }}>{fmtFecha(f.proxima_fecha)}</Text>
     },
-  ]
+  })
+  const colRecordatorio = {
+    title: 'Recordatorio', key: 'recordatorio',
+    render: (_: unknown, f: Fila) => <Text type="secondary">{f.proxima_fecha ? 'Sí' : '—'}</Text>,
+  }
+  const colAcciones = {
+    title: '', key: 'acc', align: 'right' as const,
+    render: (_: unknown, f: Fila) => (
+      <Flex justify="flex-end" align="center" gap={4}>
+        {(f.documentos || []).map(doc => (
+          <Tooltip key={doc.id} title={doc.nombre}>
+            <Button type="text" icon={<PaperClipOutlined />} aria-label={`Ver ${doc.nombre}`} onClick={() => abrirDocumento(doc)} />
+          </Tooltip>
+        ))}
+        {f.deConsulta
+          ? <Text type="secondary" style={{ fontSize: 12 }}>De consulta</Text>
+          : <Tooltip title="Eliminar"><Button type="text" danger icon={<DeleteOutlined />} aria-label="Eliminar registro" onClick={() => eliminar(f)} /></Tooltip>}
+      </Flex>
+    ),
+  }
+
+  const columnas: TableColumnsType<Fila> =
+    tipo === 'peso' ? [
+      colFecha,
+      { title: 'Peso', key: 'peso', render: (_: unknown, f: Fila) => <Text strong>{f.peso_kg != null ? `${Number(f.peso_kg)} kg` : '—'}</Text> },
+      { title: 'Observación', key: 'obs', render: (_: unknown, f: Fila) => <Text type="secondary">{f.notas || '—'}</Text> },
+      colAcciones,
+    ] : tipo === 'complementario' ? [
+      colFecha,
+      {
+        title: 'Tipo', key: 'producto', render: (_: unknown, f: Fila) => (
+          <Flex vertical>
+            <Text strong>{f.producto || '—'}</Text>
+            {f.notas && <Text type="secondary" style={{ fontSize: 12 }}>{f.notas}</Text>}
+          </Flex>
+        ),
+      },
+      { title: 'Laboratorio', key: 'laboratorio', render: (_: unknown, f: Fila) => f.laboratorio || '—' },
+      colAcciones,
+    ] : [
+      colFecha,
+      colProducto(tipo === 'estetica' ? 'Servicio' : 'Producto'),
+      colValido(tipo === 'vacuna' ? 'Válida hasta' : 'Válido hasta'),
+      colRecordatorio,
+      colAcciones,
+    ]
 
   return (
-    <Card className="tarjeta-viva" styles={{ body: { padding: 0 } }}>
-      {/* Formulario */}
-      <form onSubmit={e => { e.preventDefault(); agregar() }}>
-        <Flex wrap align="end" gap={8} style={{ padding: '12px 16px', borderBottom: '1px solid #e4dfd5' }}>
-          {campo('Fecha', 'reg-fecha', <Input id="reg-fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />, 150)}
-          {campo(labelProducto, 'reg-producto', (
-            <Space.Compact style={{ width: '100%' }} block>
-              {esAntiparasitario && catalogo.length > 0 && (
-                <Select style={{ width: 170 }} placeholder="Del catálogo…" showSearch value={catalogo.some(c => c.nombre === producto) ? producto : undefined}
-                  onChange={elegirProducto} options={catalogo.map(c => ({ value: c.nombre, label: c.nombre }))} aria-label="Elegir del catálogo" />
-              )}
-              <Input id="reg-producto" value={producto} onChange={e => setProducto(e.target.value)} placeholder={PLACEHOLDER[tipo] ?? ''} />
-            </Space.Compact>
-          ))}
-          {campo('Notas', 'reg-notas', <Input id="reg-notas" value={notas} onChange={e => setNotas(e.target.value)} placeholder="Opcional" />)}
-          {esAntiparasitario && campo('Próxima aplicación', 'reg-prox', <Input id="reg-prox" type="date" value={proximaFecha} onChange={e => setProximaFecha(e.target.value)} />, 160)}
-          {esComplementario && campo('Archivo (opcional)', 'reg-archivo', (
-            <input key={inputArchivo} id="reg-archivo" type="file" style={{ maxWidth: 220, fontSize: 12 }} onChange={e => setArchivo(e.target.files?.[0] ?? null)} />
-          ))}
-          <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={guardando}>Agregar</Button>
-        </Flex>
-      </form>
+    <Flex vertical gap={12}>
+      <Flex justify="flex-end">
+        <Button type="link" icon={<PlusOutlined />} iconPlacement="end" onClick={abrir}>Nuevo</Button>
+      </Flex>
 
-      {/* Lista */}
-      {cargando ? <div style={{ padding: 20 }}><Skeleton active paragraph={{ rows: 3 }} /></div> : (
-        <Table<Registro> rowKey="id" size="middle" columns={columnas} dataSource={items} pagination={false} scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Sin registros todavía" /> }} />
+      {cargando ? <Skeleton active paragraph={{ rows: 3 }} /> : (
+        <Table<Fila> rowKey="clave" size="middle" columns={columnas} dataSource={filas} pagination={false} scroll={{ x: 'max-content' }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No hay elementos para mostrar" /> }} />
       )}
-    </Card>
+
+      <Modal
+        open={abierto} onCancel={() => setAbierto(false)} destroyOnHidden width={tipo === 'peso' ? 460 : 720}
+        title={cfg.titulo} okText="Guardar" cancelText="Cancelar" onOk={guardar} confirmLoading={guardando}
+      >
+        <Row gutter={[12, 12]}>
+          <Col xs={24} sm={tipo === 'peso' ? 12 : 8}>
+            <CampoModal etiqueta="Fecha *">
+              <Input type="date" value={form.fecha} max={hoyISOPeru()} onChange={e => cambiar({ fecha: e.target.value })} aria-label="Fecha" />
+            </CampoModal>
+          </Col>
+          {tipo === 'peso' ? (
+            <Col xs={24} sm={12}>
+              <CampoModal etiqueta="Peso *">
+                <InputNumber min={0.01} max={999.99} value={form.peso_kg} onChange={v => cambiar({ peso_kg: v })} suffix="kg" style={{ width: '100%' }} aria-label="Peso" />
+              </CampoModal>
+            </Col>
+          ) : (
+            <Col xs={24} sm={16}>
+              <CampoModal etiqueta={`${cfg.etiqueta} *`}>
+                <AutoComplete
+                  value={form.producto} style={{ width: '100%' }} aria-label={cfg.etiqueta}
+                  onChange={(v: string) => cambiar({ producto: v ?? '' })} onSelect={elegir}
+                  options={catalogo.map(c => ({ value: c.nombre }))}
+                  filterOption={(entrada, op) => (op?.value ?? '').toLowerCase().includes(entrada.toLowerCase())}
+                />
+              </CampoModal>
+            </Col>
+          )}
+          {tipo === 'complementario' && (
+            <Col span={24}>
+              <CampoModal etiqueta="Laboratorio">
+                <Input maxLength={120} value={form.laboratorio} onChange={e => cambiar({ laboratorio: e.target.value })} aria-label="Laboratorio" />
+              </CampoModal>
+            </Col>
+          )}
+          {cfg.conCantidad && (
+            <Col xs={24} sm={8}>
+              <CampoModal etiqueta="Cantidad aplicada *">
+                <InputNumber min={0.01} value={form.cantidad} onChange={v => cambiar({ cantidad: v })} style={{ width: '100%' }} aria-label="Cantidad aplicada" />
+              </CampoModal>
+            </Col>
+          )}
+          {cfg.conLote && (
+            <Col xs={24} sm={8}>
+              <CampoModal etiqueta="Lote">
+                <Input maxLength={60} value={form.lote} onChange={e => cambiar({ lote: e.target.value })} aria-label="Lote" />
+              </CampoModal>
+            </Col>
+          )}
+          {cfg.conValidez && (
+            <Col xs={24} sm={8}>
+              <CampoModal etiqueta="Validez">
+                <InputNumber min={1} max={3650} precision={0} value={form.validez_dias} onChange={v => cambiar({ validez_dias: v })} suffix="días" style={{ width: '100%' }} aria-label="Validez en días" />
+              </CampoModal>
+            </Col>
+          )}
+          <Col span={24}>
+            <CampoModal etiqueta={tipo === 'peso' ? 'Observación' : tipo === 'complementario' ? 'Notas' : 'Observaciones'}>
+              <Input.TextArea rows={3} value={form.notas} onChange={e => cambiar({ notas: e.target.value })} aria-label="Observaciones" />
+            </CampoModal>
+          </Col>
+          {cfg.conArchivo && (
+            <Col span={24}>
+              <CampoModal etiqueta="Archivos adjuntos">
+                <input type="file" aria-label="Adjuntar archivo" onChange={e => setArchivo(e.target.files?.[0] ?? null)} />
+              </CampoModal>
+            </Col>
+          )}
+          {cfg.conProductos && (
+            <Col span={24}>
+              <Text strong>Productos aplicados</Text>
+              <TablaProductos items={aplicados} onChange={setAplicados} productos={productos} />
+            </Col>
+          )}
+          {error && <Col span={24}><Alert type="error" showIcon title={error} /></Col>}
+        </Row>
+      </Modal>
+    </Flex>
+  )
+}
+
+function CampoModal({ etiqueta, children }: { etiqueta: string; children: React.ReactNode }) {
+  return (
+    <Flex vertical gap={4}>
+      <Text type="secondary" style={{ fontSize: 12 }}>{etiqueta}</Text>
+      {children}
+    </Flex>
   )
 }

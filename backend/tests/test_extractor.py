@@ -280,3 +280,20 @@ def test_la_frase_del_control_no_se_rescata_si_ya_hay_proxima_cita():
     texto = "otitis externa derecha, el próximo control será aquí dentro de siete días"
     H._rescatar_sin_ubicar(datos, texto)
     assert "proximo control" not in (datos["detalle"] or "").lower() and "próximo control" not in (datos["detalle"] or "").lower()
+
+
+def test_normal_anormal_solo_de_los_sistemas_anotados(monkeypatch):
+    payload = {k: None for k in H.HISTORIA_SCHEMA["properties"]}
+    payload.update({
+        "examen_particular": {"cardiovascular": "sin soplos", "digestivo": None},
+        "examen_estado": {"cardiovascular": "normal", "digestivo": "normal"},
+        "alimentacion_libre_demanda": True,      # nadie lo dijo
+        "tratamiento_items": [], "vacunas_items": [],
+    })
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = _fake_completion(payload)
+    monkeypatch.setattr(H.settings, "openai_api_key", "test-key")
+    with patch.object(H, "OpenAI", return_value=fake_client):
+        datos = H.extraer_historia("Corazón sin soplos")["datos"]
+    assert datos["examen_estado"] == {"cardiovascular": "normal"}
+    assert datos["alimentacion_libre_demanda"] is None

@@ -43,7 +43,8 @@ def test_los_datos_reales_estan_dentro(client, admin):
     texto = z.read("clientes.csv").decode("utf-8-sig")
     filas = list(csv.reader(io.StringIO(texto)))
 
-    assert filas[0] == ["ID", "DNI", "Nombre", "Teléfono", "Dirección"]
+    assert filas[0] == ["ID", "DNI", "Nombre", "Teléfono", "Dirección",
+                        "Apellido", "Ciudad", "WhatsApp", "Correo", "Observaciones"]
     assert len(filas) > 1, "el CSV de clientes salió sin datos"
 
 

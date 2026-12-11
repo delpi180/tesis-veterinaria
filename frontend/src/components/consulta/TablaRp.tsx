@@ -8,7 +8,8 @@ import { AutoComplete, Alert, Button, Flex, Grid, Table, Typography } from 'antd
 import type { TableColumnsType } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import type { ReactNode } from 'react'
-import { EntradaNumero, EntradaTexto } from './campos'
+import { EntradaTexto } from './campos'
+import { CampoCronico, CampoDuracion, CampoFrecuencia } from './camposRp'
 import ListaTratamientos, { LoQueSeOyo } from './ListaTratamientos'
 import type { MedicamentoInventario } from './ListaTratamientos'
 import { TX_EMPTY, avisosDeTratamiento, fechaISOCorta } from '@src/utils/historiaClinica'
@@ -44,10 +45,12 @@ export default function TablaRp({ items, onChange, desde, medicamentos = [] }: P
   }
 
   const nombreFila = (i: number) => `medicamento ${i + 1}`
+  const aplicar = (i: number, cambios: Partial<ItemTratamiento>) =>
+    onChange(items.map((it, idx) => (idx === i ? { ...it, ...cambios } : it)))
 
   const columnas: TableColumnsType<ItemTratamiento & { _i: number }> = [
     {
-      title: 'Medicamento', dataIndex: 'medicamento', width: '28%',
+      title: 'Rp.', dataIndex: 'medicamento', width: '26%',
       render: (_v, item) => (
         <ConCampoFila etiqueta="Medicamento" fila={nombreFila(item._i)}>
           {acc => (
@@ -74,32 +77,17 @@ export default function TablaRp({ items, onChange, desde, medicamentos = [] }: P
       ),
     },
     {
-      title: 'Vía', dataIndex: 'via', width: '12%',
-      render: (_v, item) => (
-        <EntradaTexto
-          value={item.via ?? ''} onChange={v => cambiar(item._i, 'via', v)}
-          placeholder="Oral" ariaLabel={`Vía, ${nombreFila(item._i)}`}
-        />
-      ),
+      title: 'Frecuencia', key: 'frecuencia', width: '22%',
+      render: (_v, item) => <CampoFrecuencia item={item} fila={nombreFila(item._i)} onChange={c => aplicar(item._i, c)} />,
     },
     {
-      title: 'Frecuencia', dataIndex: 'frecuencia', width: '14%',
-      render: (_v, item) => (
-        <EntradaTexto
-          value={item.frecuencia ?? ''} onChange={v => cambiar(item._i, 'frecuencia', v)}
-          placeholder="c/12h" ariaLabel={`Frecuencia, ${nombreFila(item._i)}`}
-        />
-      ),
+      // La duración se guarda también en días: con eso se calcula cuándo termina
+      title: 'Duración del tratamiento', key: 'duracion', width: '22%',
+      render: (_v, item) => <CampoDuracion item={item} fila={nombreFila(item._i)} onChange={c => aplicar(item._i, c)} />,
     },
     {
-      // Duración en DÍAS (no texto libre): con eso se calcula cuándo termina el tratamiento
-      title: 'Duración (días)', dataIndex: 'duracion_dias', width: '14%',
-      render: (_v, item) => (
-        <EntradaNumero
-          value={String(item.duracion_dias ?? '')} onChange={v => cambiar(item._i, 'duracion_dias', v)}
-          step="1" min={1} max={365} placeholder="5" ariaLabel={`Duración en días, ${nombreFila(item._i)}`}
-        />
-      ),
+      title: 'Tratamiento crónico', key: 'cronico', width: 110,
+      render: (_v, item) => <CampoCronico item={item} fila={nombreFila(item._i)} onChange={c => aplicar(item._i, c)} />,
     },
     {
       title: '', key: 'quitar', width: 48, align: 'center',
@@ -124,7 +112,7 @@ export default function TablaRp({ items, onChange, desde, medicamentos = [] }: P
           showExpandColumn: false,
           expandedRowKeys: items.flatMap((it, i) => {
             const a = avisosDeTratamiento(it, medicamentos, desde)
-            return a.p || a.termina || it.dicho ? [i] : []
+            return a.p || a.termina || it.dicho || (it.frecuencia && !it.frecuencia_valor) ? [i] : []
           }),
           expandedRowRender: item => {
             const { p, vencido, sinStock, termina } = avisosDeTratamiento(item, medicamentos, desde)
@@ -149,6 +137,9 @@ export default function TablaRp({ items, onChange, desde, medicamentos = [] }: P
                     Termina el <strong>{termina}</strong>
                     {item.duracion ? <> · antes decía “{item.duracion}”</> : null}
                   </Typography.Text>
+                )}
+                {item.frecuencia && !item.frecuencia_valor && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>Frecuencia anotada: {item.frecuencia}</Typography.Text>
                 )}
                 {item.dicho && <LoQueSeOyo texto={item.dicho} />}
               </Flex>

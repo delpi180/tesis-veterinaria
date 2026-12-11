@@ -30,12 +30,14 @@ def _producto_id(item: dict) -> Optional[int]:
 
 def _dias(item: dict) -> Optional[int]:
     """Duración en días del ítem, si está anotada y es razonable."""
+    if item.get("cronico"):
+        return None
     valor = item.get("duracion_dias")
     try:
         dias = int(valor)
     except (TypeError, ValueError):
         return None
-    return dias if 1 <= dias <= 365 else None
+    return dias if 1 <= dias <= 730 else None
 
 
 def _clave(t) -> tuple:

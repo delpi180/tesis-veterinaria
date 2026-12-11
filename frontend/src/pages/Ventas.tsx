@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Button, Card, Col, Empty, Flex, Input, Progress, Row, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Card, Col, Empty, Flex, Input, Progress, Row, Skeleton, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
-  CreditCardOutlined, DownloadOutlined, FilePdfOutlined, FileTextOutlined, MedicineBoxOutlined, PlusOutlined,
+  CloseOutlined, CreditCardOutlined, DownloadOutlined, FilePdfOutlined, FileTextOutlined, MedicineBoxOutlined, PlusOutlined,
   ShoppingCartOutlined, ShoppingOutlined, StopOutlined, TrophyOutlined, RiseOutlined,
 } from '@ant-design/icons'
 import { api } from '../services/api'
 import { useToast } from '../components/Toast'
+import { useConfirmar } from '../components/Confirmar'
+import PagoModal from '../components/ventas/PagoModal'
 import { exportarCSV } from '../utils/exportUtils'
 import { Panel } from '../components/PanelLista'
 import AnularModal from '../components/ventas/AnularModal'
 import PuntoDeVenta, { type ProductoVenta, type ServicioVenta } from '../components/ventas/PuntoDeVenta'
 import { generarBoleta, reporteVentasPDF } from '../components/ventas/pdfVentas'
-import { fmtFecha, fmtHora, fmtMoneda, mensajeDe, metodoLabel, nroBoleta, type Venta } from '../components/ventas/tipos'
+import { fmtFecha, fmtHora, fmtMoneda, mensajeDe, metodoLabel, nombreCliente, nroBoleta, type Borrador, type Venta } from '../components/ventas/tipos'
 import { BRAND } from '@src/core/color'
 import { MEDIDAS } from '@src/core/medidas'
 
@@ -28,12 +30,17 @@ export default function Ventas() {
   const { state } = useLocation() as { state: { abrirVenta?: boolean; clienteId?: number | string } | null }
   const navigate = useNavigate()
   const toast = useToast()
+  const confirmar = useConfirmar()
   const [ventas, setVentas] = useState<Venta[]>([])
   const [productos, setProductos] = useState<ProductoVenta[]>([])
   const [servicios, setServicios] = useState<ServicioVenta[]>([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [anulando, setAnulando] = useState<Venta | null>(null)
+  const [abonando, setAbonando] = useState<Venta | null>(null)
+  const [pestana, setPestana] = useState('ventas')
+  const [borradores, setBorradores] = useState<Borrador[]>([])
+  const [borrador, setBorrador] = useState<Borrador | null>(null)
   const [rango, setRango] = useState({ desde: '', hasta: '' })
 
   // Punto de venta: `posAbierto` lo monta; `clienteInicial` solo si llegamos desde la ficha de una mascota.
@@ -43,6 +50,7 @@ export default function Ventas() {
   const cargar = useCallback(async () => {
     setError(null)
     try {
+      api.get('/api/ventas/borradores').then(b => setBorradores(Array.isArray(b) ? b : [])).catch(() => setBorradores([]))
       const [v, p, s] = await Promise.all([
         api.get('/api/ventas/'),
         api.get('/api/productos/'),   // solo activos
@@ -87,14 +95,15 @@ export default function Ventas() {
     if (ventas.length === 0) return
     exportarCSV(
       'Ventas',
-      ['Boleta', 'Fecha', 'Hora', 'Cliente', 'Detalle', 'Subtotal', 'Descuento %', 'Total', 'Método'],
+      ['N° comprobante', 'Fecha liquidación', 'Hora', 'Cliente', 'Detalle', 'Subtotal', 'Descuento %', 'Monto total', 'Monto adeudado', 'Método'],
       ventas.map(v => [
         nroBoleta(v.id), fmtFecha(v.fecha), fmtHora(v.fecha),
-        v.cliente_nombre ?? `Cliente #${v.cliente_id}`,
+        nombreCliente(v),
         v.items.map(it => `${it.descripcion} x${it.cantidad}`).join(' | '),
         Number(v.subtotal ?? v.total).toFixed(2),
         Number(v.descuento_pct ?? 0).toFixed(0),
         Number(v.total).toFixed(2),
+        Number(v.monto_adeudado ?? 0).toFixed(2),
         metodoLabel(v.metodo_pago),
       ]),
     )
@@ -131,11 +140,25 @@ export default function Ventas() {
     { titulo: 'Ticket promedio', valor: fmtMoneda(ticketPromedio), icono: <CreditCardOutlined /> },
   ]
 
-  const abrirNueva = () => { setClienteInicial(undefined); setPosAbierto(true) }
+  const abrirNueva = () => { setBorrador(null); setClienteInicial(undefined); setPosAbierto(true) }
+  const retomar = (b: Borrador) => { setBorrador(b); setClienteInicial(undefined); setPosAbierto(true) }
+  const descartar = async (b: Borrador) => {
+    if (!await confirmar({ titulo: 'Descartar borrador', mensaje: 'Se borrará esta venta sin finalizar.', confirmarTexto: 'Descartar' })) return
+    try {
+      await api.del(`/api/ventas/borradores/${b.id}`)
+      setBorradores(prev => prev.filter(x => x.id !== b.id))
+    } catch (e) {
+      toast.error(mensajeDe(e))
+    }
+  }
 
   const columnas: TableColumnsType<Venta> = [
     {
-      title: 'Boleta', key: 'boleta',
+      title: 'Fecha liquidación', key: 'fecha',
+      render: (_, v) => <div><Text>{fmtFecha(v.fecha)}</Text><br /><Text type="secondary" style={{ fontSize: 12 }}>{fmtHora(v.fecha)}</Text></div>,
+    },
+    {
+      title: 'N° comprobante', key: 'boleta',
       // Una venta anulada se atenúa pero NO se oculta: el número de comprobante tiene que seguir siendo rastreable.
       render: (_, v) => (
         <div>
@@ -145,21 +168,31 @@ export default function Ventas() {
       ),
     },
     {
-      title: 'Fecha', key: 'fecha',
-      render: (_, v) => <div><Text>{fmtFecha(v.fecha)}</Text><br /><Text type="secondary" style={{ fontSize: 12 }}>{fmtHora(v.fecha)}</Text></div>,
+      title: 'Cliente', key: 'cliente',
+      render: (_, v) => (
+        <div>
+          <Text strong>{nombreCliente(v)}</Text><br />
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {v.items.map(it => `${it.descripcion} ×${it.cantidad}`).join(', ')} · {metodoLabel(v.metodo_pago)}
+          </Text>
+        </div>
+      ),
     },
-    { title: 'Cliente', key: 'cliente', render: (_, v) => <Text strong>{v.cliente_nombre ?? `Cliente #${v.cliente_id}`}</Text> },
     {
-      title: 'Detalle', key: 'detalle',
-      render: (_, v) => <Text type="secondary" style={{ fontSize: 12 }}>{v.items.map(it => `${it.descripcion} ×${it.cantidad}`).join(', ')}</Text>,
-    },
-    { title: 'Pago', dataIndex: 'metodo_pago', align: 'center', render: (m: string) => <Tag style={{ marginInlineEnd: 0 }}>{metodoLabel(m)}</Tag> },
-    {
-      title: 'Total', dataIndex: 'total', align: 'right',
+      title: 'Monto total', dataIndex: 'total', align: 'right',
       render: (t: number, v) => <Text strong delete={v.anulada} type={v.anulada ? 'secondary' : undefined}>{fmtMoneda(t)}</Text>,
     },
     {
-      title: 'Boleta', key: 'acciones', align: 'center',
+      title: 'Monto adeudado', dataIndex: 'monto_adeudado', align: 'right',
+      render: (d: number, v) => (d > 0
+        ? <Space orientation="vertical" size={0} align="end">
+          <Text type="danger">{fmtMoneda(d)}</Text>
+          <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setAbonando(v)}>Registrar pago</Button>
+        </Space>
+        : fmtMoneda(0)),
+    },
+    {
+      title: '', key: 'acciones', align: 'center',
       render: (_, v) => (
         <div>
           <Space size={4}>
@@ -240,7 +273,28 @@ export default function Ventas() {
             )}
         </Panel>
 
-        <Panel titulo="Historial de ventas" icono={<FileTextOutlined />} accion={<Tag>{ventas.length}</Tag>}>
+        <Tabs activeKey={pestana} onChange={setPestana} style={{ marginBottom: -8 }}
+          items={[{ key: 'ventas', label: 'Ventas' }, { key: 'borrador', label: `Ventas borrador (${borradores.length})` }]} />
+        {pestana === 'borrador' && (
+          <Table<Borrador> rowKey="id" size="middle" dataSource={borradores} pagination={false} scroll={{ x: 'max-content' }}
+            locale={{ emptyText: 'No hay ventas sin finalizar.' }}
+            columns={[
+              { title: 'Fecha', key: 'fecha', render: (_, b) => `${fmtFecha(b.actualizado_en)} ${fmtHora(b.actualizado_en)}` },
+              { title: 'Cliente', key: 'cliente', render: (_, b) => nombreCliente(b) },
+              { title: 'Detalle', key: 'detalle', render: (_, b) => (b.datos.lineas ?? []).map(l => `${l.nombre} ×${l.cantidad}`).join(', ') },
+              { title: 'Monto total', dataIndex: 'total', align: 'right', render: (t: number) => fmtMoneda(t) },
+              {
+                title: '', key: 'acciones', align: 'right',
+                render: (_, b) => (
+                  <Space>
+                    <Button size="small" onClick={() => retomar(b)}>Continuar</Button>
+                    <Button size="small" danger type="text" icon={<CloseOutlined />} aria-label="Descartar borrador" onClick={() => descartar(b)} />
+                  </Space>
+                ),
+              },
+            ]} />
+        )}
+        {pestana === 'ventas' && <Panel titulo="Historial de ventas" icono={<FileTextOutlined />} accion={<Tag>{ventas.length}</Tag>}>
           <Flex gap={8} wrap align="center" style={{ padding: '12px 20px' }}>
             <Text type="secondary">Del</Text>
             <Input type="date" value={rango.desde} aria-label="Desde" style={{ width: 150 }}
@@ -268,13 +322,14 @@ export default function Ventas() {
                 ),
               }} />
           )}
-        </Panel>
+        </Panel>}
       </Space>
 
       {posAbierto && (
         <PuntoDeVenta
-          productos={productos} servicios={servicios} clienteInicialId={clienteInicial}
+          productos={productos} servicios={servicios} clienteInicialId={clienteInicial} borrador={borrador}
           onCerrar={() => setPosAbierto(false)}
+          onBorrador={async () => { setPosAbierto(false); setPestana('borrador'); toast.success('Borrador guardado'); await cargar() }}
           onRegistrada={async (venta, cliente) => {
             setPosAbierto(false)
             generarBoleta(venta, cliente)
@@ -282,6 +337,15 @@ export default function Ventas() {
             await cargar()
           }}
         />
+      )}
+
+      {abonando && (
+        <PagoModal venta={abonando} onCerrar={() => setAbonando(null)}
+          onPagado={actualizada => {
+            setVentas(prev => prev.map(x => (x.id === actualizada.id ? actualizada : x)))
+            setAbonando(null)
+            toast.success('Pago registrado')
+          }} />
       )}
 
       {anulando && (

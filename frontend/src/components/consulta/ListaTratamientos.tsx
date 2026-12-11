@@ -1,6 +1,7 @@
 import { AutoComplete, Alert, Button, Card, Col, Flex, Row, Typography } from 'antd'
 import { AudioOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
-import { Campo, ConCampo, EntradaNumero, EntradaTexto } from './campos'
+import { Campo, ConCampo, EntradaTexto } from './campos'
+import { CampoCronico, CampoDuracion, CampoFrecuencia } from './camposRp'
 import { TX_EMPTY, avisosDeTratamiento, fechaISOCorta } from '@src/utils/historiaClinica'
 import type { ItemTratamiento } from '@src/utils/historiaClinica'
 
@@ -58,6 +59,8 @@ export default function ListaTratamientos({ items, onChange, desde, medicamentos
     n[i] = { ...n[i], medicamento: texto, producto_id: encontrado ? encontrado.id : null }
     onChange(n)
   }
+  const aplicar = (i: number, cambios: Partial<ItemTratamiento>) =>
+    onChange(items.map((it, idx) => (idx === i ? { ...it, ...cambios } : it)))
   return (
     <Flex vertical gap={8}>
       {items.map((item, i) => {
@@ -67,7 +70,7 @@ export default function ListaTratamientos({ items, onChange, desde, medicamentos
           <Card key={i} size="small">
             <Row gutter={[8, 8]}>
               <Col xs={24} md={7}>
-                <Campo label="Medicamento" fila={fila}>
+                <Campo label="Rp." fila={fila}>
                   <ConCampo>
                     {acc => (
                       <AutoComplete
@@ -88,35 +91,25 @@ export default function ListaTratamientos({ items, onChange, desde, medicamentos
                   <EntradaTexto value={item.dosis ?? ''} onChange={v => update(i, 'dosis', v)} placeholder="15 mg/kg" />
                 </Campo>
               </Col>
-              <Col xs={12} md={4}>
-                <Campo label="Vía" fila={fila}>
-                  <EntradaTexto value={item.via ?? ''} onChange={v => update(i, 'via', v)} placeholder="Oral" />
-                </Campo>
-              </Col>
-              <Col xs={12} md={4}>
+              <Col xs={24} md={6}>
                 <Campo label="Frecuencia" fila={fila}>
-                  <EntradaTexto value={item.frecuencia ?? ''} onChange={v => update(i, 'frecuencia', v)} placeholder="c/12h" />
+                  <CampoFrecuencia item={item} fila={fila} onChange={c => aplicar(i, c)} />
                 </Campo>
+                {item.frecuencia && !item.frecuencia_valor && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>Anotada: {item.frecuencia}</Typography.Text>
+                )}
               </Col>
-              <Col xs={12} md={5}>
-                {/* Duración en DÍAS, no en texto libre.
-                    Con "5 días", "cinco días" o "unos días" no hay forma de
-                    calcular cuándo termina el tratamiento, y sin eso no existe
-                    control: no se puede saber qué termina hoy ni quién lo dejó a
-                    medias. En la base real, 37 de 39 ítems no tenían duración y
-                    los otros dos estaban escritos a mano. */}
+              <Col xs={24} md={7}>
                 <Flex align="flex-end" gap={6}>
-                  <Campo label="Duración (días)" fila={fila} style={{ flex: 1 }}>
-                    <EntradaNumero
-                      value={String(item.duracion_dias ?? '')} onChange={v => update(i, 'duracion_dias', v)}
-                      step="1" min={1} max={365} placeholder="5"
-                    />
+                  <Campo label="Duración del tratamiento" fila={fila} style={{ flex: 1 }}>
+                    <CampoDuracion item={item} fila={fila} onChange={c => aplicar(i, c)} />
                   </Campo>
                   <Button
                     type="text" danger icon={<DeleteOutlined />}
                     aria-label={`Quitar ${fila}`} onClick={() => remove(i)}
                   />
                 </Flex>
+                <CampoCronico item={item} fila={fila} onChange={c => aplicar(i, c)} />
               </Col>
               {p && !vencido && !sinStock && (
                 <Col span={24}>

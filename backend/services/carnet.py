@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from core.tiempo import PERU_TZ, hoy_peru
 from core.vacunas import normalizar as normalizar_vacuna
 from models import Cita, HistoriaClinica, Paciente, RegistroClinico
+from services.vacunas_aplicadas import con_vacunas_de_ficha
 from routers.dashboard import _parse_fecha_libre
 
 
@@ -31,7 +32,7 @@ def armar_carnet(db: Session, paciente: Paciente, clinica: str, hoy: date | None
     )
     vacunas: list[dict] = []
     vistas: set[str] = set()
-    for h in historias:
+    for h in con_vacunas_de_ficha(db, historias, paciente.id):
         aplicada = h.fecha.astimezone(PERU_TZ).date() if h.fecha else None
         for item in (h.vacunas_items or []):
             nombre = normalizar_vacuna((item.get("vacuna") or "").strip())

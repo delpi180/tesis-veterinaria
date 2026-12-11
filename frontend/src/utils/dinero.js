@@ -19,14 +19,18 @@ export const aCentimos = (n) => {
 /**
  * Totales del carrito.
  *
- * @param {Array<{precio: number|string, cantidad: number}>} carrito
+ * @param {Array<{precio: number|string, cantidad: number, descuento?: number}>} carrito
+ *        `descuento` es el % de esa línea; se redondea línea por línea, como el servidor.
  * @param {number|string} descuentoPct  se recorta a 0–100: un descuento de
  *        120% dejaría un total negativo, y uno negativo cobraría de más.
  */
 export function calcularTotales(carrito, descuentoPct = 0) {
   const subtotal = aCentimos(
     (carrito ?? []).reduce(
-      (s, l) => s + (Number(l.precio) || 0) * (Number(l.cantidad) || 0),
+      (s, l) => s + aCentimos(
+        (Number(l.precio) || 0) * (Number(l.cantidad) || 0)
+        * (1 - Math.max(0, Math.min(100, Number(l.descuento) || 0)) / 100),
+      ),
       0,
     ),
   )

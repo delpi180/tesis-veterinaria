@@ -2,23 +2,11 @@ import { PDF_MARCA } from '../core/color'
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { clinicaActual } from '../services/clinica'
+import { SISTEMAS_VER as SISTEMAS_EOP, SISTEMA_LABELS, textoCondicion, textoHidratacion, textoTratamiento } from '@src/utils/historiaClinica'
 
 // Colores e info de tamaño
 const _PDF_W = 210, _PDF_M = 14, _PDF_MARCA = PDF_MARCA;
 
-const SISTEMAS_EOP = [
-  "tegumentario", "cardiovascular", "respiratorio", "digestivo",
-  "urinario", "reproductor", "nervioso", "musculoesqueletico",
-  "linfatico", "sentidos", "endocrino",
-];
-const SISTEMA_LABELS = {
-  tegumentario: "Tegumentario",      cardiovascular: "Cardiovascular",
-  respiratorio: "Respiratorio",      digestivo: "Digestivo",
-  urinario: "Urinario",              reproductor: "Reproductor",
-  nervioso: "Nervioso",              musculoesqueletico: "Músculo-esquelético",
-  linfatico: "Linfático",            sentidos: "Sentidos especiales",
-  endocrino: "Endocrino",
-};
 
 const OPT = {
   tipo_consulta: [
@@ -89,7 +77,7 @@ function _seccionesClinicasPDF(doc, h) {
     ["Tiempo de evolución", h.tiempo_evolucion],
     ["Tipo de consulta", getLabel("tipo_consulta", h.tipo_consulta)],
     ["Derivado por", h.derivado_por],
-    ["Alimentación", [h.alimentacion_tipo, h.alimentacion_cantidad_gr ? `${h.alimentacion_cantidad_gr} g` : null].filter(Boolean).join(" · ")],
+    ["Alimentación", [h.alimentacion_tipo, h.alimentacion_cantidad_gr ? `${h.alimentacion_cantidad_gr} g` : null, h.alimentacion_observaciones].filter(Boolean).join(" · ")],
     ["Detalle", h.detalle],
     ["Antecedentes", h.antecedentes],
   ]);
@@ -98,11 +86,11 @@ function _seccionesClinicasPDF(doc, h) {
     ["Temperatura", h.temperatura_c ? `${h.temperatura_c} °C` : null],
     ["Frec. cardiaca", h.frecuencia_cardiaca ? `${h.frecuencia_cardiaca} lpm` : null],
     ["Frec. respiratoria", h.frecuencia_respiratoria ? `${h.frecuencia_respiratoria} rpm` : null],
-    ["Condición corporal", h.condicion_corporal ? `${h.condicion_corporal}/9` : null],
+    ["Condición corporal", h.condicion_corporal ? `${textoCondicion(h.condicion_corporal)}` : null],
     ["Mucosas", getLabel("mucosas", h.mucosas)],
     ["TLLC", getLabel("tllc", h.tllc)],
     ["Sensorio", getLabel("estado_sensorio", h.estado_sensorio)],
-    ["Hidratación", getLabel("hidratacion", h.hidratacion)],
+    ["Hidratación", textoHidratacion(h)],
     ["Pulso", getLabel("pulso", h.pulso)],
     ["Linfonódulos", h.linfonodulos],
   ]);
@@ -121,7 +109,7 @@ function _seccionesClinicasPDF(doc, h) {
     ["Definitivo", h.diagnostico_definitivo],
   ]);
   const tto = (h.tratamiento_items || []).filter(t => t.medicamento)
-    .map(t => `• ${[t.medicamento, t.dosis, t.via, t.frecuencia, t.duracion].filter(Boolean).join(" · ")}`).join("\n");
+    .map(t => `• ${textoTratamiento(t)}`).join("\n");
   const vac = (h.vacunas_items || []).filter(v => v.vacuna)
     .map(v => `• ${[v.vacuna, v.lote, v.proxima_dosis ? `próx. ${v.proxima_dosis}` : null].filter(Boolean).join(" · ")}`).join("\n");
   _seccionPDF(doc, "Plan / Tratamiento", [

@@ -53,6 +53,10 @@ function buildCalendar(year: number, month: number): (number | null)[][] {
   return weeks
 }
 
+const PuntoColor = ({ color }: { color?: string | null }) => (
+  <span aria-hidden style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: color || BRAND.primary }} />
+)
+
 export default function Turnos() {
   const confirmar = useConfirmar()
   const toast = useToast()
@@ -250,7 +254,15 @@ export default function Turnos() {
 
   const columnas: TableColumnsType<Cita> = [
     { title: 'Fecha', key: 'f', render: (_, c) => <Text strong>{formatFecha(c.fecha_hora)}</Text> },
-    { title: 'Hora', key: 'h', render: (_, c) => formatHora(c.fecha_hora) },
+    {
+      title: 'Hora', key: 'h',
+      render: (_, c) => (
+        <Space size={6}>
+          <PuntoColor color={c.color} />
+          {formatHora(c.fecha_hora)}{c.fecha_fin ? ` – ${formatHora(c.fecha_fin)}` : ''}
+        </Space>
+      ),
+    },
     {
       title: 'Paciente', key: 'p',
       render: (_, c) => { const i = infoDe(c); return <Button type="link" style={{ padding: 0 }} disabled={!i.clienteId} onClick={() => i.clienteId && navigate(`/clientes/${i.clienteId}`)}>{i.nombre}</Button> },
@@ -336,7 +348,9 @@ export default function Turnos() {
                     return (
                       <div key={cita.id} className="fila-hover" style={{ padding: '12px 20px', borderTop: `1px solid ${BRAND.border}`, opacity: cita.estado === 'cancelada' ? 0.6 : 1 }}>
                         <Flex justify="space-between" align="center">
-                          <Text strong><ClockCircleOutlined /> {formatHora(cita.fecha_hora)}</Text>
+                          <Text strong>
+                            <PuntoColor color={cita.color} /> {formatHora(cita.fecha_hora)}{cita.fecha_fin ? ` – ${formatHora(cita.fecha_fin)}` : ''}
+                          </Text>
                           <Tag color={COLOR_CITA[cita.estado] ?? 'default'} style={{ margin: 0 }}>{estadoLabel(cita.estado)}</Tag>
                         </Flex>
                         <div><Text strong>{cita.motivo ?? '(sin motivo)'}</Text></div>
@@ -373,7 +387,6 @@ export default function Turnos() {
           editCita={editCita}
           fechaInicial={fechaNueva}
           doctores={doctores}
-          citas={citas}
           onCerrar={cerrarModal}
           onGuardado={async () => { await cargar(true); cerrarModal() }}
           onIrAClientes={() => navigate('/clientes')}

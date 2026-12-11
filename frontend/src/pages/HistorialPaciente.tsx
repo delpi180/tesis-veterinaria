@@ -17,6 +17,7 @@ import { api, esVeterinario } from '../services/api'
 import { useConfirmar } from '../components/Confirmar'
 import { useToast } from '../components/Toast'
 import RegistrosPaciente from '../components/RegistrosPaciente'
+import type { Registro } from '../components/RegistrosPaciente'
 import RecetasPaciente from '../components/RecetasPaciente'
 import ResumenPrevio from '../components/ResumenPrevio'
 import CompartirCarnet from '../components/CompartirCarnet'
@@ -28,20 +29,9 @@ import CitaModal from '../components/cliente/CitaModal'
 import CambiarResponsable from '../components/cliente/CambiarResponsable'
 import { formatoTiempo } from '../components/consulta/Cronometro'
 import { hoyISOPeru } from '@src/utils/historiaClinica'
+import { SISTEMAS_VER as SISTEMAS_EOP, SISTEMA_LABELS, textoCondicion, textoHidratacion, textoTratamiento } from '@src/utils/historiaClinica'
 
 // ── Catálogos de etiquetas (solo lectura) ───────────────────────────────────
-const SISTEMAS_EOP = [
-  'tegumentario', 'cardiovascular', 'respiratorio', 'digestivo',
-  'urinario', 'reproductor', 'nervioso', 'musculoesqueletico',
-  'linfatico', 'sentidos', 'endocrino',
-]
-const SISTEMA_LABELS = {
-  tegumentario: 'Tegumentario', cardiovascular: 'Cardiovascular',
-  respiratorio: 'Respiratorio', digestivo: 'Digestivo',
-  urinario: 'Urinario', reproductor: 'Reproductor',
-  nervioso: 'Nervioso', musculoesqueletico: 'Músculo-esquelético',
-  linfatico: 'Linfático', sentidos: 'Sentidos especiales', endocrino: 'Endocrino',
-}
 const OPT = {
   tipo_consulta: { primera_vez: 'Primera vez', control: 'Control', urgencia: 'Urgencia', vacunacion: 'Vacunación' },
   mucosas: { rosadas: 'Rosadas', palidas: 'Pálidas', congestivas: 'Congestivas', ictericas: 'Ictéricas', cianoticas: 'Cianóticas' },
@@ -52,13 +42,11 @@ const OPT = {
   pronostico: { favorable: 'Favorable', reservado: 'Reservado', desfavorable: 'Desfavorable', grave: 'Grave' },
   sistema_estado: { normal: 'Normal', alterado: 'Alterado', no_evaluado: 'No evaluado' },
 }
+const ETIQUETA_REGISTRO: Record<Registro['tipo'], string> = {
+  vacuna: 'Vacuna', antiparasitario: 'Antiparasitario', estetica: 'Estética',
+  complementario: 'M. Complementario', peso: 'Peso',
+}
 const getLabel = (field, value) => (value ? (OPT[field]?.[value] ?? value) : value)
-
-/** Variables de la clase .tabla-pildoras (index.css); los colores salen de core/color.ts. */
-const estiloPildoras = {
-  '--fila-bg': BRAND.panel,
-  '--fila-bg-hover': BRAND.border,
-} as React.CSSProperties
 
 const fmtFechaHora = (iso) =>
   new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })
@@ -160,18 +148,18 @@ function HistoriaCard({ h, paciente, cliente, defaultOpen, onEdit, onDelete }) {
             <DRow label="Detalle" value={h.detalle} />
             <DRow label="Antecedentes" value={h.antecedentes} />
           </DSec>
-          <DSec title="EOG — Constantes" show={h.peso_kg || h.temperatura_c || h.frecuencia_cardiaca || h.mucosas || h.hidratacion}>
+          <DSec title="EOG — Constantes" show={h.peso_kg || h.temperatura_c || h.frecuencia_cardiaca || h.mucosas || h.hidratacion || h.hidratacion_estado}>
             <div className="flex flex-wrap gap-x-5 gap-y-0.5">
               {h.peso_kg && <DRow label="Peso" value={`${h.peso_kg} kg`} />}
               {h.temperatura_c && <DRow label="T°" value={`${h.temperatura_c} °C`} />}
               {h.frecuencia_cardiaca && <DRow label="FC" value={`${h.frecuencia_cardiaca} lpm`} />}
               {h.frecuencia_respiratoria && <DRow label="FR" value={`${h.frecuencia_respiratoria} rpm`} />}
-              {h.condicion_corporal && <DRow label="CC" value={`${h.condicion_corporal}/9`} />}
+              {h.condicion_corporal && <DRow label="CC" value={`${textoCondicion(h.condicion_corporal)}`} />}
             </div>
             <DRow label="Mucosas" value={getLabel('mucosas', h.mucosas)} />
             <DRow label="TLLC" value={getLabel('tllc', h.tllc)} />
             <DRow label="Sensorio" value={getLabel('estado_sensorio', h.estado_sensorio)} />
-            <DRow label="Hidrat." value={getLabel('hidratacion', h.hidratacion)} />
+            <DRow label="Hidrat." value={textoHidratacion(h)} />
             <DRow label="Pulso" value={getLabel('pulso', h.pulso)} />
             <DRow label="Linfon." value={h.linfonodulos} />
           </DSec>
@@ -186,7 +174,7 @@ function HistoriaCard({ h, paciente, cliente, defaultOpen, onEdit, onDelete }) {
           <DSec title="Plan" show={txItems.length > 0 || vxItems.length > 0 || h.examenes_solicitados || h.indicaciones}>
             <DRow label="Exámenes" value={h.examenes_solicitados} />
             {txItems.map((t, i) => (
-              <DRow key={i} label={`Tto ${i + 1}`} value={[t.medicamento, t.dosis, t.via, t.frecuencia, t.duracion].filter(Boolean).join(' · ')} />
+              <DRow key={i} label={`Tto ${i + 1}`} value={textoTratamiento(t)} />
             ))}
             {vxItems.map((v, i) => (
               <DRow key={i} label={`Vac ${i + 1}`} value={[v.vacuna, v.lote, v.proxima_dosis ? `próx. ${v.proxima_dosis}` : null].filter(Boolean).join(' · ')} />
@@ -309,7 +297,7 @@ function _seccionesClinicas(doc, h) {
     ['Tiempo de evolución', h.tiempo_evolucion],
     ['Tipo de consulta', getLabel('tipo_consulta', h.tipo_consulta)],
     ['Derivado por', h.derivado_por],
-    ['Alimentación', [h.alimentacion_tipo, h.alimentacion_cantidad_gr ? `${h.alimentacion_cantidad_gr} g` : null].filter(Boolean).join(' · ')],
+    ['Alimentación', [h.alimentacion_tipo, h.alimentacion_cantidad_gr ? `${h.alimentacion_cantidad_gr} g` : null, h.alimentacion_observaciones].filter(Boolean).join(' · ')],
     ['Detalle', h.detalle],
     ['Antecedentes', h.antecedentes],
   ])
@@ -318,11 +306,11 @@ function _seccionesClinicas(doc, h) {
     ['Temperatura', h.temperatura_c ? `${h.temperatura_c} °C` : null],
     ['Frec. cardiaca', h.frecuencia_cardiaca ? `${h.frecuencia_cardiaca} lpm` : null],
     ['Frec. respiratoria', h.frecuencia_respiratoria ? `${h.frecuencia_respiratoria} rpm` : null],
-    ['Condición corporal', h.condicion_corporal ? `${h.condicion_corporal}/9` : null],
+    ['Condición corporal', h.condicion_corporal ? `${textoCondicion(h.condicion_corporal)}` : null],
     ['Mucosas', getLabel('mucosas', h.mucosas)],
     ['TLLC', getLabel('tllc', h.tllc)],
     ['Sensorio', getLabel('estado_sensorio', h.estado_sensorio)],
-    ['Hidratación', getLabel('hidratacion', h.hidratacion)],
+    ['Hidratación', textoHidratacion(h)],
     ['Pulso', getLabel('pulso', h.pulso)],
     ['Linfonódulos', h.linfonodulos],
   ])
@@ -341,7 +329,7 @@ function _seccionesClinicas(doc, h) {
     ['Definitivo', h.diagnostico_definitivo],
   ])
   const tto = (h.tratamiento_items || []).filter(t => t.medicamento)
-    .map(t => `• ${[t.medicamento, t.dosis, t.via, t.frecuencia, t.duracion].filter(Boolean).join(' · ')}`).join('\n')
+    .map(t => `• ${textoTratamiento(t)}`).join('\n')
   const vac = (h.vacunas_items || []).filter(v => v.vacuna)
     .map(v => `• ${[v.vacuna, v.lote, v.proxima_dosis ? `próx. ${v.proxima_dosis}` : null].filter(Boolean).join(' · ')}`).join('\n')
   _seccion(doc, 'Plan / Tratamiento', [
@@ -514,6 +502,16 @@ export default function HistorialPaciente() {
     cargar()
   }, [pacienteId])
 
+  // Registros de la ficha (vacunas, antiparasitarios, estética, complementarios y peso) para la línea de tiempo
+  const [registros, setRegistros] = useState<Registro[]>([])
+  const [refrescoRegistros, setRefrescoRegistros] = useState(0)
+  const refrescar = () => setRefrescoRegistros(n => n + 1)
+  useEffect(() => {
+    api.get(`/api/pacientes/${pacienteId}/registros/`)
+      .then(r => setRegistros(Array.isArray(r) ? r : []))
+      .catch(() => setRegistros([]))
+  }, [pacienteId, refrescoRegistros])
+
   // Más reciente primero
   const ordenadas = [...historias].sort(
     (a, b) => new Date(b.fecha || b.creado_en).getTime() - new Date(a.fecha || a.creado_en).getTime())
@@ -531,7 +529,7 @@ export default function HistorialPaciente() {
   const pesos = ordenadas.filter(h => h.peso_kg != null)
     .map(h => ({ fecha: h.fecha || h.creado_en, peso: Number(h.peso_kg) }))
 
-  // Línea de tiempo (pestaña «Historia»): consultas y vacunas aplicadas, lo más reciente primero
+  // Línea de tiempo (pestaña «Historia»): todas las atenciones, lo más reciente primero
   const eventos = [
     ...ordenadas.map(h => ({
       clave: `c${h.id}`, tipo: 'Consulta', fecha: h.fecha || h.creado_en,
@@ -541,6 +539,11 @@ export default function HistorialPaciente() {
       clave: `v${i}`, tipo: 'Vacuna', fecha: v.fecha,
       detalle: `Vacuna: ${v.vacuna}${v.lote ? ` · lote ${v.lote}` : ''}`, consulta: null,
     })),
+    ...registros.map(r => ({
+      clave: `r${r.id}`, tipo: ETIQUETA_REGISTRO[r.tipo], fecha: `${r.fecha}T12:00:00-05:00`,
+      detalle: r.tipo === 'peso' ? `Peso: ${Number(r.peso_kg)} kg` : `${ETIQUETA_REGISTRO[r.tipo]}: ${r.producto || r.notas || '—'}`,
+      consulta: null,
+    })),
   ].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
 
   const TABS = [
@@ -548,10 +551,10 @@ export default function HistorialPaciente() {
     { id: 'historia',   label: 'Historia',   Icon: FileText,        count: null },
     { id: 'consultas',  label: 'Consultas',  Icon: ClipboardList,   count: historias.length },
     { id: 'complementarios', label: 'M. Complementarios', Icon: Microscope, count: null },
-    { id: 'vacunas',    label: 'Vacunas',    Icon: Syringe,         count: vacunas.length },
+    { id: 'vacunas',    label: 'Vacunas',    Icon: Syringe,         count: null },
     { id: 'antiparasitarios', label: 'Antiparasitarios', Icon: Bug, count: null },
     { id: 'estetica',   label: 'Estética',   Icon: Scissors,        count: null },
-    { id: 'peso',       label: 'Peso',       Icon: Weight,          count: pesos.length },
+    { id: 'peso',       label: 'Peso',       Icon: Weight,          count: null },
     { id: 'resumen',    label: 'Resumen',    Icon: LayoutDashboard, count: null },
     { id: 'recetas',    label: 'Recetas',    Icon: Pill,            count: null },
   ]
@@ -698,63 +701,48 @@ export default function HistorialPaciente() {
               </Flex>
             )}
 
-            {/* ── CONSULTAS ───────────────────────────────────────────────── */}
+            {/* ── CONSULTAS: la misma tabla que Volki ─────────────────────── */}
             {tab === 'consultas' && (
-              <Flex vertical gap={12}>
-                {ordenadas.length === 0 ? (
-                  <Empty
-                    description="Aún no hay consultas registradas"
-                    styles={{ root: { padding: '32px 0' } }}
-                  >
-                    <Typography.Text type="secondary">Usa «Atender / Nueva consulta» para registrar la primera.</Typography.Text>
-                  </Empty>
-                ) : (
-                  ordenadas.map((h, i) => (
-                    <HistoriaCard
-                      key={h.id}
-                      h={h}
-                      paciente={paciente}
-                      cliente={cliente}
-                      defaultOpen={i === 0}
-                      onEdit={handleEdit}
-                      onDelete={esVeterinario() ? handleDelete : undefined}
-                    />
-                  ))
-                )}
-              </Flex>
+              <Table
+                rowKey="id" size="middle" pagination={false} scroll={{ x: 'max-content' }} dataSource={ordenadas}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aún no hay consultas registradas" /> }}
+                onRow={h => ({ onClick: () => setDetalle(h), style: { cursor: 'pointer' } })}
+                columns={[
+                  { title: 'Fecha', key: 'fecha', render: (_: unknown, h) => <span style={{ whiteSpace: 'nowrap' }}>{fmtFecha(h.fecha || h.creado_en)}</span> },
+                  { title: 'Motivo', key: 'motivo', render: (_: unknown, h) => h.motivo_consulta || '—' },
+                  { title: 'Diagnóstico', key: 'dx', render: (_: unknown, h) => h.diagnostico_definitivo || h.diagnostico_presuntivo || '—' },
+                  { title: 'Próximo control', key: 'prox', render: (_: unknown, h) => h.proxima_cita ? fmtFecha(h.proxima_cita) : '—' },
+                  { title: 'Recordatorio', key: 'rec', render: (_: unknown, h) => h.proxima_cita ? 'Sí' : '—' },
+                  {
+                    title: '', key: 'abrir', align: 'right' as const,
+                    render: (_: unknown, h) => (
+                      <Button type="text" aria-label="Abrir la consulta" icon={<ArrowRightOutlined />} onClick={() => setDetalle(h)} />
+                    ),
+                  },
+                ]}
+              />
             )}
 
             {/* ── VACUNAS ─────────────────────────────────────────────────── */}
             {tab === 'vacunas' && (
-              <div style={estiloPildoras}>
-                <Table
-                  className="tabla-pildoras" rowKey={(_, i) => String(i)} size="middle" pagination={false}
-                  scroll={{ x: 'max-content' }} dataSource={vacunas}
-                  locale={{ emptyText: 'Sin vacunas registradas en las consultas' }}
-                  columns={[
-                    { title: 'Fecha', key: 'fecha', render: (_: unknown, v: { fecha: string }) => fmtFecha(v.fecha) },
-                    { title: 'Vacuna', dataIndex: 'vacuna', key: 'vacuna', render: (v: string) => <Typography.Text strong>{v}</Typography.Text> },
-                    { title: 'Lote', dataIndex: 'lote', key: 'lote', render: (v: string) => v || '—' },
-                    { title: 'Próxima dosis', dataIndex: 'proxima_dosis', key: 'proxima', render: (v: string) => v || '—' },
-                  ]}
-                />
-              </div>
+              <RegistrosPaciente
+                key="vacuna" pacienteId={pacienteId} tipo="vacuna" onCambio={refrescar}
+                deConsultas={vacunas.map(v => ({
+                  fecha: v.fecha, producto: v.vacuna,
+                  // Solo si es una fecha de verdad: antes se escribía texto libre
+                  proxima_fecha: /^\d{4}-\d{2}-\d{2}$/.test(v.proxima_dosis ?? '') ? v.proxima_dosis : null,
+                }))}
+              />
             )}
 
             {/* ── PESO ────────────────────────────────────────────────────── */}
             {tab === 'peso' && (
               <Flex vertical gap={16}>
                 {historias.length > 0 && <GraficoEvolucion historias={historias} />}
-                <div style={estiloPildoras}>
-                  <Table<{ fecha: string; peso: number }>
-                    className="tabla-pildoras" rowKey={(_, i) => String(i)} size="middle" pagination={false}
-                    dataSource={pesos} locale={{ emptyText: 'Sin registros de peso' }}
-                    columns={[
-                      { title: 'Fecha', key: 'fecha', render: (_: unknown, p) => fmtFecha(p.fecha) },
-                      { title: 'Peso', key: 'peso', align: 'right' as const, render: (_: unknown, p) => <Typography.Text strong>{p.peso} kg</Typography.Text> },
-                    ]}
-                  />
-                </div>
+                <RegistrosPaciente
+                  pacienteId={pacienteId} tipo="peso" onCambio={refrescar}
+                  deConsultas={pesos.map(p => ({ fecha: p.fecha, peso_kg: p.peso }))}
+                />
               </Flex>
             )}
 
@@ -765,17 +753,17 @@ export default function HistorialPaciente() {
 
             {/* ── M. COMPLEMENTARIOS ──────────────────────────────────────── */}
             {tab === 'complementarios' && (
-              <RegistrosPaciente pacienteId={pacienteId} tipo="complementario" labelProducto="Método" />
+              <RegistrosPaciente key="complementario" pacienteId={pacienteId} tipo="complementario" onCambio={refrescar} />
             )}
 
             {/* ── ANTIPARASITARIOS ────────────────────────────────────────── */}
             {tab === 'antiparasitarios' && (
-              <RegistrosPaciente pacienteId={pacienteId} tipo="antiparasitario" labelProducto="Producto" />
+              <RegistrosPaciente key="antiparasitario" pacienteId={pacienteId} tipo="antiparasitario" onCambio={refrescar} />
             )}
 
             {/* ── ESTÉTICA ────────────────────────────────────────────────── */}
             {tab === 'estetica' && (
-              <RegistrosPaciente pacienteId={pacienteId} tipo="estetica" labelProducto="Servicio" />
+              <RegistrosPaciente key="estetica" pacienteId={pacienteId} tipo="estetica" onCambio={refrescar} />
             )}
 
           </>

@@ -6,12 +6,16 @@ export interface ItemVenta {
   cantidad: number
   precio_unitario: number
   subtotal: number
+  descuento_pct?: number
+  paciente_nombre?: string | null
+  iva_pct?: number
 }
 
 export interface Venta {
   id: number
   fecha: string
-  cliente_id: number
+  cliente_id: number | null
+  monto_adeudado?: number
   cliente_nombre?: string | null
   cliente_dni?: string | null
   metodo_pago: string
@@ -24,6 +28,25 @@ export interface Venta {
   anulada_por?: string | null
   items: ItemVenta[]
 }
+
+/** Una línea del editor de venta (también es lo que se guarda en un borrador). */
+export interface LineaVenta {
+  key: string; tipo: 'producto' | 'servicio'; id: number; nombre: string
+  precio: number | ''; cantidad: number; descuento: number; precio_variable: boolean
+  stock: number | null; iva: number; paciente_id?: number
+}
+
+export interface Borrador {
+  id: number
+  cliente_id: number | null
+  cliente_nombre?: string | null
+  total: number
+  actualizado_en: string
+  datos: { lineas?: LineaVenta[]; descuento?: number | null; metodoPago?: string }
+}
+
+export const nombreCliente = (v: { cliente_nombre?: string | null; cliente_id: number | null }) =>
+  v.cliente_nombre ?? (v.cliente_id ? `Cliente #${v.cliente_id}` : 'Venta anónima')
 
 export interface ClienteInfo { id?: number; nombre: string; dni?: string | null; telefono?: string | null }
 

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Button, Card, Divider, Flex, Tag, Typography, theme } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
 import {
-  SISTEMAS_EOP, SISTEMA_LABELS, fechaHoraPeru, fechaISOCorta, fechaNumericaPeru, fechaPeru, getLabel,
+  SISTEMAS_VER as SISTEMAS_EOP, SISTEMA_LABELS, textoCondicion, textoHidratacion, fechaHoraPeru, fechaISOCorta, fechaNumericaPeru, fechaPeru, getLabel,
 } from '@src/utils/historiaClinica'
 import type { Historia } from '@src/utils/historiaClinica'
 
@@ -97,18 +97,18 @@ export default function TarjetaConsulta({ h, onEdit, onDelete }: Props) {
         <Fila label="Detalle" value={h.detalle} />
         <Fila label="Antecedentes" value={h.antecedentes} />
       </Bloque>
-      <Bloque titulo="EOG — Constantes" mostrar={h.peso_kg || h.temperatura_c || h.frecuencia_cardiaca || h.mucosas || h.hidratacion}>
+      <Bloque titulo="EOG — Constantes" mostrar={h.peso_kg || h.temperatura_c || h.frecuencia_cardiaca || h.mucosas || h.hidratacion || h.hidratacion_estado}>
         <Flex wrap gap="2px 20px">
           {h.peso_kg && <Fila label="Peso" value={`${h.peso_kg} kg`} />}
           {h.temperatura_c && <Fila label="T°" value={`${h.temperatura_c} °C`} />}
           {h.frecuencia_cardiaca && <Fila label="FC" value={`${h.frecuencia_cardiaca} lpm`} />}
           {h.frecuencia_respiratoria && <Fila label="FR" value={`${h.frecuencia_respiratoria} rpm`} />}
-          {h.condicion_corporal && <Fila label="CC" value={`${h.condicion_corporal}/9`} />}
+          {h.condicion_corporal && <Fila label="CC" value={`${textoCondicion(h.condicion_corporal)}`} />}
         </Flex>
         <Fila label="Mucosas" value={getLabel('mucosas', h.mucosas)} />
         <Fila label="TLLC" value={getLabel('tllc', h.tllc)} />
         <Fila label="Sensorio" value={getLabel('estado_sensorio', h.estado_sensorio)} />
-        <Fila label="Hidrat." value={getLabel('hidratacion', h.hidratacion)} />
+        <Fila label="Hidrat." value={textoHidratacion(h)} />
         <Fila label="Pulso" value={getLabel('pulso', h.pulso)} />
         <Fila label="Linfon." value={h.linfonodulos} />
       </Bloque>
@@ -126,7 +126,7 @@ export default function TarjetaConsulta({ h, onEdit, onDelete }: Props) {
           <Fila key={i} label={`Tto ${i + 1}`}
             value={[
               t.medicamento, t.dosis, t.via, t.frecuencia,
-              t.duracion_dias ? `${t.duracion_dias} día${Number(t.duracion_dias) > 1 ? 's' : ''}` : t.duracion,
+              t.cronico ? 'Tratamiento crónico' : t.duracion_dias ? `${t.duracion_dias} día${Number(t.duracion_dias) > 1 ? 's' : ''}` : t.duracion,
             ].filter(Boolean).join(' · ')} />
         ))}
         {vxItems.map((v, i) => (

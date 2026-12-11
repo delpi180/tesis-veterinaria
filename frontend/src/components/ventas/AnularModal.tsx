@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Alert, Flex, Input, Modal, Typography } from 'antd'
 import { api } from '../../services/api'
 import { useToast } from '../Toast'
-import { fmtMoneda, mensajeDe, nroBoleta, type Venta } from './tipos'
+import { fmtMoneda, mensajeDe, nroBoleta, type Venta , nombreCliente } from './tipos'
 
 const { Text } = Typography
 
@@ -37,7 +37,7 @@ export default function AnularModal({ venta, onCerrar, onAnulada }: {
       onOk={confirmar} confirmLoading={guardando}>
       <Flex vertical gap={14} style={{ paddingTop: 8 }}>
         <div>
-          <Text type="secondary">Cliente:</Text> {venta.cliente_nombre ?? `#${venta.cliente_id}`}<br />
+          <Text type="secondary">Cliente:</Text> {nombreCliente(venta)}<br />
           <Text type="secondary">Total:</Text> <strong>{fmtMoneda(venta.total)}</strong>
         </div>
         <Alert type="warning" showIcon

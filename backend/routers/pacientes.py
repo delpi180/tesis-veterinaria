@@ -156,7 +156,7 @@ def buscar_pacientes(
 @router.get("/")
 def listar_pacientes(
     q: Optional[str] = Query(None, description="Nombre o microchip de la mascota, o nombre/DNI del responsable"),
-    estado: str = Query("activo", pattern="^(activo|inactivo|todos)$"),
+    estado: str = Query("activo", pattern="^(activo|inactivo|fallecido|todos)$"),
     especie: Optional[str] = Query(None),
     raza: Optional[str] = Query(None),
     skip: int = Query(0, ge=0),
@@ -178,7 +178,7 @@ def listar_pacientes(
             | Cliente.dni.ilike(like)
         )
     if estado != "todos":
-        query = query.filter(Paciente.activo.is_(estado == "activo"))
+        query = query.filter(Paciente.estado == estado)
     if especie:
         query = query.filter(func.lower(Paciente.especie) == especie.strip().lower())
     if raza:
@@ -309,7 +309,15 @@ def actualizar_paciente(
     paciente = db.get(Paciente, paciente_id)
     if not paciente:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
-    for campo, valor in payload.model_dump(exclude_unset=True).items():
+    datos = payload.model_dump(exclude_unset=True)
+    # `estado` (lo que se ve en la ficha) y `activo` (lo que filtran las listas) van juntos.
+    if datos.get("estado"):
+        datos["activo"] = datos["estado"] == "activo"
+    else:
+        datos.pop("estado", None)
+        if datos.get("activo") is not None:
+            datos["estado"] = "activo" if datos["activo"] else "inactivo"
+    for campo, valor in datos.items():
         setattr(paciente, campo, valor)
     db.commit()
     db.refresh(paciente)
@@ -689,10 +697,17 @@ def crear_registro(
         proxima_fecha=datos.get("proxima_fecha"),
         producto=(payload.producto or None),
         notas=(payload.notas or None),
+        cantidad=payload.cantidad,
+        lote=(payload.lote or None),
+        laboratorio=payload.laboratorio, validez_dias=payload.validez_dias,
+        peso_kg=payload.peso_kg,
+        productos_aplicados=payload.productos_aplicados or None,
         registrado_por=usuario.usuario if usuario else None,
     )
     if reg.fecha is None:
         reg.fecha = hoy_peru()
+    if reg.proxima_fecha is None and reg.validez_dias:
+        reg.proxima_fecha = reg.fecha + timedelta(days=reg.validez_dias)
     db.add(reg)
     request.state.actividad_detalle = f"{paciente.nombre} — {payload.tipo}"
     db.commit()
