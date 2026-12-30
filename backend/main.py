@@ -2,9 +2,11 @@ import logging
 import os
 import re
 import time
+import uuid
 
 from fastapi import FastAPI, Request, UploadFile, File, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -26,6 +28,7 @@ from core.security import verificar_token, hash_password
 from services.transcription import transcribe_audio
 from services import uso_ia
 from services.historia_extractor import extraer_historia
+from services.extractor_respaldo import extraer_historia_respaldo
 from services.receta_extractor import extraer_receta
 from services.soap_processor import process_soap  # léxico, para comparativa de tesis
 
@@ -271,6 +274,31 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Las listas viajan comprimidas: en el celular con datos se nota. El canal SSE de
+# turnos queda igual (Starlette no comprime `text/event-stream`).
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+@app.middleware("http")
+async def _trazabilidad_y_cabeceras(request: Request, call_next):
+    """Un código por petición, para seguir un fallo de la pantalla al log, y las
+    cabeceras de seguridad que el navegador necesita para defender al usuario."""
+    recibido = request.headers.get("x-request-id", "")
+    rid = recibido if re.fullmatch(r"[A-Za-z0-9-]{8,64}", recibido) else uuid.uuid4().hex[:16]
+    request.state.request_id = rid
+    inicio = time.perf_counter()
+    response = await call_next(request)
+    ms = (time.perf_counter() - inicio) * 1000
+    response.headers["X-Request-ID"] = rid
+    response.headers["Server-Timing"] = f"app;dur={ms:.1f}"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if ms > 1000:
+        logger.warning("Petición lenta %s %s: %.0f ms [%s]", request.method, request.url.path, ms, rid)
+    return response
+
+
 # Señales de infraestructura (latencia, tráfico, errores, saturación). Se
 # registra DESPUÉS de CORS para quedar como capa más externa: mide la petición
 # completa, incluidos los rechazos del middleware de auth. Solo con
@@ -305,7 +333,8 @@ async def _error_no_controlado(request: Request, exc: Exception):
     """Cualquier error NO controlado: lo registramos del lado servidor (con
     traceback) y devolvemos un 500 limpio, sin filtrar detalles internos al
     cliente. Las HTTPException (401/404/422, etc.) siguen su flujo normal."""
-    logger.exception("Error no controlado en %s %s", request.method, request.url.path)
+    rid = getattr(request.state, "request_id", "-")
+    logger.exception("Error no controlado en %s %s [%s]", request.method, request.url.path, rid)
 
     # Además del log, se guarda en la base: los logs de Railway hay que ir a
     # buscarlos y rotan, así que un fallo de hace una semana ya no está cuando
@@ -331,7 +360,7 @@ async def _error_no_controlado(request: Request, exc: Exception):
 
     return JSONResponse(
         status_code=500,
-        content={"detail": "Error interno del servidor. Vuelve a intentarlo."},
+        content={"detail": "Error interno del servidor. Vuelve a intentarlo.", "codigo": rid},
     )
 
 
@@ -527,6 +556,8 @@ class ProcessHistoriaResponse(BaseModel):
     sin_ubicar:    list[str] = []
     transcripcion: str
     latencia_ms:   int | None = None
+    # "ia" o "respaldo" (reglas, cuando la IA no responde). La pantalla lo avisa.
+    motor:         str = "ia"
 
 
 class ProcesarRecetaRequest(BaseModel):
@@ -678,11 +709,19 @@ def procesar_historia_endpoint(body: ProcessHistoriaRequest, request: Request):
     db_cat = SessionLocal()
     try:
         _cupo_ia(db_cat)
-        resultado = extraer_historia(body.texto, db=db_cat, solo_volki=body.solo_volki)
+        try:
+            resultado = extraer_historia(body.texto, db=db_cat, solo_volki=body.solo_volki)
+        except Exception as e:
+            # Midiendo la tesis, una falla de la IA tiene que verse como falla.
+            if not settings.ia_respaldo or settings.modulos_tesis:
+                raise
+            logger.warning("La IA no respondió; se usa el extractor de respaldo: %s", e)
+            resultado = extraer_historia_respaldo(body.texto, db=db_cat, solo_volki=body.solo_volki)
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error en extracción IA: {str(e)}")
+    except Exception:
+        logger.exception("Falló la extracción de la historia")
+        raise HTTPException(status_code=502, detail="La IA no respondió. Intenta de nuevo o llena el formulario a mano.")
     finally:
         db_cat.close()
 

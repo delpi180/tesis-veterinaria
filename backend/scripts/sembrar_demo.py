@@ -30,12 +30,16 @@ Después, para levantar el backend contra la demo:
 
 Cuentas que deja creadas:  demo_admin / demo1234   (recepción)
                            demo_vet   / demo1234   (veterinario)
+
+Paciente para enseñar en vivo: «Rocco», de Lucía Ramírez. Es alérgico a la
+penicilina y tiene un tratamiento en curso, así que las alertas de la receta
+se ven sin preparar nada.
 """
 import argparse
 import os
 import random
 import sys
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -53,18 +57,27 @@ NOMBRES = [
     "Sofía Delgado", "Martín Quiroga", "Elena Ríos", "Tomás Bustamante",
     "Paula Miranda", "Ignacio Fuentes", "Daniela Cordero", "Emilio Paredes",
     "Antonia Vega", "Rodrigo Almeyda", "Isabel Nieto", "Facundo Rivas",
+    "Milagros Huamán", "César Palomino", "Fiorella Zegarra", "Óscar Quispe",
+    "Mariana Lazo", "Renzo Chávez", "Ximena Aguirre", "Gonzalo Tello",
+    "Carmen Yupanqui", "Luis Arévalo", "Gabriela Sotelo", "Percy Mamani",
 ]
 
+# (nombre, raza, peso de adulto en kg)
 MASCOTAS_PERRO = [
-    ("Nube", "Shih Tzu"), ("Rocco", "Bulldog Francés"), ("Kira", "Schnauzer"),
-    ("Simón", "Beagle"), ("Maple", "Golden Retriever"), ("Tobi", "Mestizo"),
-    ("Olivia", "French Poodle"), ("Bruno", "Labrador Retriever"),
-    ("Frida", "Chihuahua"), ("Copito", "Bichón Maltés"),
-    ("Zeus", "Pastor Alemán"), ("Lola", "Cocker Spaniel Inglés"),
+    ("Nube", "Shih Tzu", 6.2), ("Kira", "Schnauzer", 8.4), ("Simón", "Beagle", 12.5),
+    ("Maple", "Golden Retriever", 29.0), ("Tobi", "Mestizo", 14.3), ("Olivia", "French Poodle", 5.8),
+    ("Bruno", "Labrador Retriever", 31.5), ("Frida", "Chihuahua", 2.9), ("Copito", "Bichón Maltés", 4.6),
+    ("Zeus", "Pastor Alemán", 33.0), ("Lola", "Cocker Spaniel Inglés", 12.8), ("Thor", "Bóxer", 28.0),
+    ("Canela", "Mestizo", 11.0), ("Rex", "Rottweiler", 40.0), ("Princesa", "Yorkshire Terrier", 3.2),
+    ("Max", "Beagle", 13.1), ("Luna", "Mestizo", 17.5), ("Chispa", "Jack Russell Terrier", 6.9),
+    ("Bobby", "Pug", 8.1), ("Akira", "Husky Siberiano", 23.0), ("Coco", "French Poodle", 6.4),
+    ("Balto", "Mestizo", 20.2), ("Mía", "Shih Tzu", 5.5), ("Duque", "Labrador Retriever", 30.4),
 ]
 MASCOTAS_GATO = [
-    ("Miso", "Común europeo"), ("Pelusa", "Persa"), ("Ítalo", "Siamés"),
-    ("Nala", "Común europeo"),
+    ("Miso", "Común europeo", 4.3), ("Pelusa", "Persa", 4.0), ("Ítalo", "Siamés", 3.9),
+    ("Nala", "Común europeo", 3.6), ("Salem", "Común europeo", 5.0), ("Cleo", "Siamés", 3.4),
+    ("Oreo", "Común europeo", 4.7), ("Michi", "Mestizo", 4.1), ("Simba", "Angora", 4.9),
+    ("Kitty", "Persa", 3.7), ("Félix", "Común europeo", 5.2), ("Gris", "Mestizo", 4.4),
 ]
 
 PRODUCTOS = [
@@ -72,6 +85,7 @@ PRODUCTOS = [
     ("MELOXIVET 4MG x 10 TAB",        "medicamento", 28.00, 24, 5,  400),
     ("HEPATINE frasco 30 ml",         "medicamento", 45.00, 12, 3,  180),
     ("HISTAPROV jarabe 60 ml",        "medicamento", 38.50,  9, 3,   25),  # por vencer
+    ("Gotas óticas 15 ml",            "medicamento", 36.00, 13, 3,  240),
     ("Amoxicilina 500 mg x 20 TAB",   "medicamento", 32.00, 18, 5,  520),
     ("Metronidazol 250 mg x 30 TAB",  "medicamento", 26.00,  4, 6,  300),  # stock bajo
     ("Bravecto 10-20 kg",             "medicamento", 165.00, 8, 2,  600),
@@ -93,10 +107,37 @@ SERVICIOS = [
     ("Radiografía", "Una placa", 90.00, False),
 ]
 
-MOTIVOS = [
-    "Vómitos desde hace dos días", "Control post-operatorio", "Vacunación anual",
-    "Cojera de la pata trasera", "Chequeo general", "Picazón y caída de pelo",
-    "No quiere comer", "Control de peso",
+# Cada caso va completo —motivo, hallazgo, diagnóstico y tratamiento— para que una
+# historia elegida al azar durante la demo tenga sentido clínico. Son ficticios:
+# no sirven de referencia de dosis.
+# (tipo, motivo, detalle, sistema examinado, hallazgo, diagnóstico, [(producto, dosis, vía, horas, días)], indicaciones, temperatura)
+CASOS = [
+    ("urgencia", "Vómitos desde ayer", "Comió restos de una parrilla. Vomitó cuatro veces y está decaído.",
+     "digestivo", "Dolor leve a la palpación abdominal", "Gastroenteritis por indiscreción alimentaria",
+     [("Metronidazol 250 mg x 30 TAB", "1/2 tableta", "Oral", 12, 5)],
+     "Dieta blanda por tres días y agua en poca cantidad, varias veces. Volver si sigue vomitando.", 39.3),
+    ("control", "Se rasca mucho y se le cae el pelo", "Empezó hace dos semanas, sobre todo en abdomen y axilas.",
+     "tegumentario", "Eritema en abdomen, sin costras", "Dermatitis alérgica",
+     [("HISTAPROV jarabe 60 ml", "3 ml", "Oral", 12, 10)],
+     "Baño con shampoo medicado una vez por semana. Revisar pulgas en casa.", 38.6),
+    ("control", "Cojea de la pata trasera", "Cojera después de jugar en el parque. Apoya, pero con molestia.",
+     "musculoesqueletico", "Dolor al extender la rodilla derecha, sin inestabilidad", "Esguince leve de rodilla",
+     [("MELOXIVET 4MG x 10 TAB", "1/2 tableta", "Oral", 24, 5)],
+     "Reposo dos semanas, paseos cortos con correa. Dar la tableta con comida.", 38.5),
+    ("control", "Sacude la cabeza y le huele la oreja", "Se rasca la oreja izquierda desde hace una semana.",
+     "oidos", "Canal auditivo izquierdo enrojecido, con cerumen oscuro", "Otitis externa",
+     [("Gotas óticas 15 ml", "4 gotas", "Ótica", 12, 10)],
+     "Limpiar la oreja antes de aplicar las gotas. Control en diez días.", 38.7),
+    ("urgencia", "Herida en la pata delantera", "Se cortó con un vidrio. Sangró poco.",
+     "tegumentario", "Herida de 2 cm en almohadilla, bordes limpios", "Herida cortante superficial",
+     [("Amoxicilina 500 mg x 20 TAB", "1/2 tableta", "Oral", 12, 7)],
+     "Limpiar una vez al día y usar collar isabelino. Retiro de puntos en diez días.", 38.8),
+    ("control", "Control de peso", "Come dos veces al día y recibe premios de toda la familia.",
+     "digestivo", "Abdomen depresible, sin dolor", "Sobrepeso", [],
+     "Medir la ración y quitar los premios de mesa. Pesarlo otra vez en un mes.", 38.4),
+    ("control", "Chequeo general", "Sin molestias. El dueño quiere una revisión anual.",
+     "cardiovascular", "Ritmo regular, sin soplos", "Clínicamente sano", [],
+     "Seguir con la misma alimentación. Próximo chequeo en un año.", 38.4),
 ]
 
 
@@ -127,9 +168,15 @@ def sembrar(url: str) -> None:
     from core.security import hash_password
     from database import SessionLocal
     from models import (
-        Cita, Cliente, ConfiguracionClinica, HistoriaClinica, MovimientoInventario,
-        Paciente, Producto, Receta, Servicio, Usuario, Venta, VentaItem,
+        Asistencia, Cita, Cliente, ConfiguracionClinica, HistoriaClinica,
+        MovimientoInventario, Paciente, Producto, Receta, RegistroClinico, Servicio,
+        Usuario, Venta, VentaItem,
     )
+    from core.tiempo import PERU_TZ, hoy_peru
+    from services.tratamientos import sincronizar_desde_historia
+
+    def momento(dia, hora, minuto=0):
+        return datetime.combine(dia, time(hora, minuto)).replace(tzinfo=PERU_TZ)
 
     db = SessionLocal()
     try:
@@ -172,6 +219,11 @@ def sembrar(url: str) -> None:
                     activo=True, dni=_dni(), telefono=_tel(),
                     especialidad="Cirugía", hora_entrada="10:00",
                     dias_laborales="lun,mie,vie,sab"),
+            Usuario(usuario="demo_vet3", nombre="Dra. Inés Montalvo",
+                    password_hash=hash_password("demo1234"), rol="veterinario",
+                    activo=True, dni=_dni(), telefono=_tel(),
+                    especialidad="Felinos", hora_entrada="09:00",
+                    dias_laborales="mar,jue,vie,sab"),
         ]
         db.add(recepcion)
         for v in vets:
@@ -179,7 +231,8 @@ def sembrar(url: str) -> None:
         db.flush()
 
         # ── Catálogo ────────────────────────────────────────────────────────
-        hoy = date.today()
+        hoy = hoy_peru()
+        ahora = datetime.now(PERU_TZ)
         prefijos = {"comida": "COM", "accesorio": "ACC", "medicamento": "MED"}
         contador = {k: 0 for k in prefijos}
         productos = []
@@ -191,7 +244,8 @@ def sembrar(url: str) -> None:
                 stock_minimo=minimo, activo=True,
                 proveedor=random.choice(["MedVet S.A.", "Distribuidora Andina",
                                          "PetSupply Perú"]),
-                unidad=random.choice(["caja", "frasco", "unidad", "bolsa"]),
+                unidad=("caja" if "TAB" in nombre else "bolsa" if cat == "comida"
+                        else "frasco" if " ml" in nombre else "unidad"),
                 fecha_vencimiento=(hoy + timedelta(days=vence)) if vence else None,
                 lote=f"L-{random.randint(1000, 9999)}" if vence else None,
             )
@@ -206,129 +260,207 @@ def sembrar(url: str) -> None:
             servicios.append(s)
         db.flush()
 
-        for p in productos:
-            db.add(MovimientoInventario(
-                producto_id=p.id, tipo="entrada", cantidad=p.stock,
-                stock_resultante=p.stock, motivo="Stock inicial",
-            ))
+        por_nombre = {p.nombre: p for p in productos}
 
         # ── Clientes y mascotas ─────────────────────────────────────────────
-        # Se cicla la lista en vez de agotarla: con 20 dueños y 16 nombres de
-        # mascota, agotarla dejaba a cuatro clientes sin ninguna. Que dos
-        # dueños distintos tengan un perro llamado "Tobi" es de lo más normal.
-        mascotas_pool = ([(n, r, "Canino") for n, r in MASCOTAS_PERRO] +
-                         [(n, r, "Felino") for n, r in MASCOTAS_GATO])
-        random.shuffle(mascotas_pool)
-        siguiente_mascota = 0
+        pool = ([(n, r, "Canino", k) for n, r, k in MASCOTAS_PERRO] +
+                [(n, r, "Felino", k) for n, r, k in MASCOTAS_GATO])
+        random.shuffle(pool)
+        # Rocco va primero a propósito: es el paciente de la demostración.
+        pool.insert(0, ("Rocco", "Bulldog Francés", "Canino", 12.6))
 
-        pacientes = []
+        pacientes, peso_base = [], {}
         for i, nombre in enumerate(NOMBRES):
             c = Cliente(nombre=nombre, dni=_dni(), telefono=_tel(),
                         direccion=f"Calle {random.randint(1, 40)} N° {random.randint(100, 899)}, Lima")
             db.add(c)
             db.flush()
-            for _ in range(1 if i % 3 else 2):     # cada tanto, dos mascotas
-                nom, raza, especie = mascotas_pool[siguiente_mascota % len(mascotas_pool)]
-                siguiente_mascota += 1
+            for _ in range(2 if i % 6 == 5 else 1):     # algunos dueños tienen dos mascotas
+                nom, raza, especie, kilos = pool[len(pacientes) % len(pool)]
+                edad = random.randint(1, 12)
                 p = Paciente(
                     cliente_id=c.id, nombre=nom, especie=especie, raza=raza,
-                    sexo=random.choice(["macho", "hembra"]),
-                    edad=random.randint(1, 12),
+                    sexo="hembra" if nom.endswith("a") else "macho", edad=edad,
+                    fecha_nacimiento=hoy - timedelta(days=edad * 365 + random.randint(5, 300)),
                     esterilizado=random.choice([True, False]),
                     color=random.choice(["Blanco", "Negro", "Marrón", "Atigrado", "Crema"]),
-                    alergias=random.choice([None, None, None, "Pollo", "Polen"]),
+                    alergias=random.choice([None, None, None, None, "Pollo", "Polen"]),
+                    registrado_por="demo_admin",
+                    creado_en=momento(hoy - timedelta(days=random.randint(1, 200)), 10),
                 )
                 db.add(p)
-                pacientes.append(p)
-        db.flush()
-
-        # ── Historias clínicas del último mes ───────────────────────────────
-        for dias_atras in range(30, 0, -1):
-            for _ in range(random.randint(0, 2)):
-                pac = random.choice(pacientes)
-                vet = random.choice(vets)
-                cuando = datetime.combine(
-                    hoy - timedelta(days=dias_atras),
-                    time(random.randint(9, 18), random.choice([0, 15, 30, 45])),
-                ).replace(tzinfo=timezone.utc)
-                trat = []
-                if random.random() < 0.7:
-                    med = random.choice([p for p in productos if p.categoria == "medicamento"])
-                    trat = [{
-                        "medicamento": med.nombre,
-                        "dosis": random.choice(["1 tableta", "0.5 ml/kg", "1/4 tableta"]),
-                        "via": random.choice(["Oral", "Subcutánea"]),
-                        "frecuencia": random.choice(["cada 12 horas", "cada 24 horas"]),
-                        "duracion": random.choice(["5 días", "7 días", "dosis única"]),
-                    }]
-                db.add(HistoriaClinica(
-                    paciente_id=pac.id, veterinario_id=vet.id, fecha=cuando,
-                    motivo_consulta=random.choice(MOTIVOS),
-                    tipo_consulta=random.choice(["control", "primera_vez", "urgencia", "vacunacion"]),
-                    peso_kg=round(random.uniform(2.5, 34.0), 1),
-                    temperatura_c=round(random.uniform(37.8, 39.4), 1),
-                    frecuencia_cardiaca=random.randint(70, 140),
-                    frecuencia_respiratoria=random.randint(15, 34),
-                    mucosas="rosadas", hidratacion="normal", estado_sensorio="alerta",
-                    diagnostico_presuntivo=random.choice([
-                        "Gastroenteritis leve", "Dermatitis alérgica",
-                        "Control sano", "Otitis externa", "Sobrepeso",
-                    ]),
-                    tratamiento_items=trat,
-                    indicaciones="Dieta blanda por tres días. Control si no mejora.",
-                    pronostico="favorable",
-                ))
-
-        # ── Turnos: ayer, hoy y los próximos días ───────────────────────────
-        for dia in range(-1, 6):
-            for _ in range(random.randint(2, 5)):
-                pac = random.choice(pacientes)
-                cuando = datetime.combine(
-                    hoy + timedelta(days=dia),
-                    time(random.randint(9, 18), random.choice([0, 30])),
-                ).replace(tzinfo=timezone.utc)
-                estado = "atendida" if dia < 0 else random.choice(
-                    ["pendiente", "pendiente", "confirmada"])
-                db.add(Cita(
-                    paciente_id=pac.id, fecha_hora=cuando,
-                    veterinario_id=random.choice(vets).id,
-                    motivo=random.choice(["Control", "Vacunación", "Consulta general",
-                                          "Desparasitación", "Baño y corte"]),
-                    estado=estado, creado_por="demo_admin",
-                ))
-
-        # ── Ventas de las últimas dos semanas ───────────────────────────────
-        clientes = db.query(Cliente).all()
-        for dias_atras in range(14, -1, -1):
-            for _ in range(random.randint(1, 4)):
-                cli = random.choice(clientes)
-                cuando = datetime.combine(
-                    hoy - timedelta(days=dias_atras),
-                    time(random.randint(9, 19), random.choice([5, 20, 35, 50])),
-                ).replace(tzinfo=timezone.utc)
-                venta = Venta(cliente_id=cli.id, fecha=cuando, total=0,
-                              descuento_pct=0,
-                              metodo_pago=random.choice(
-                                  ["efectivo", "efectivo", "tarjeta", "yape", "plin"]))
-                db.add(venta)
                 db.flush()
+                pacientes.append(p)
+                peso_base[p.id] = kilos
+        rocco = pacientes[0]
+        rocco.sexo, rocco.edad, rocco.color = "macho", 6, "Atigrado"
+        rocco.fecha_nacimiento = hoy - timedelta(days=6 * 365 + 90)
+        rocco.alergias = "Penicilina"
+        rocco.condiciones_cronicas = "Piel sensible"
 
-                total = 0.0
-                for _ in range(random.randint(1, 3)):
-                    if random.random() < 0.6:
-                        prod = random.choice(productos)
-                        cant = random.randint(1, 2)
-                        db.add(VentaItem(venta_id=venta.id, producto_id=prod.id,
-                                         descripcion=prod.nombre, cantidad=cant,
-                                         precio_unitario=prod.precio))
-                        total += float(prod.precio) * cant
-                    else:
-                        serv = random.choice([s for s in servicios if not s.precio_variable])
-                        db.add(VentaItem(venta_id=venta.id, servicio_id=serv.id,
-                                         descripcion=serv.nombre, cantidad=1,
-                                         precio_unitario=serv.precio))
-                        total += float(serv.precio)
-                venta.total = round(total, 2)
+        # ── Historias clínicas ──────────────────────────────────────────────
+        def atender(pac, dias_atras, caso, vet, vacuna=None, peso=None, hora=None):
+            tipo, motivo, detalle, sistema, hallazgo, diagnostico, meds, indicaciones, temp = caso
+            dia = hoy - timedelta(days=dias_atras)
+            gato = pac.especie == "Felino"
+            items = [{
+                "medicamento": med, "producto_id": por_nombre[med].id, "dosis": dosis, "via": via,
+                "frecuencia": f"cada {horas} horas", "duracion_dias": dias,
+                "frecuencia_valor": horas, "frecuencia_unidad": "horas",
+                "duracion_valor": dias, "duracion_unidad": "días",
+            } for med, dosis, via, horas, dias in meds]
+            # El peso se mueve poco y hacia arriba, como en un paciente de verdad.
+            kilos = peso or round(peso_base[pac.id] * (1 - dias_atras / 4000 + random.uniform(-.015, .015)), 1)
+            h = HistoriaClinica(
+                paciente_id=pac.id, veterinario_id=vet.id, firmado_por=vet.nombre,
+                fecha=momento(dia, hora or random.randint(9, 17), random.choice([0, 15, 30, 45])),
+                tipo_consulta=tipo, motivo_consulta=motivo, detalle=detalle,
+                peso_kg=kilos, temperatura_c=round(temp + random.uniform(-.1, .1), 1),
+                frecuencia_cardiaca=random.randint(150, 200) if gato else random.randint(80, 125),
+                frecuencia_respiratoria=random.randint(20, 32), mucosas="rosadas", tllc="normal",
+                hidratacion_estado="normal", estado_sensorio="alerta", pulso="fuerte",
+                examen_particular={sistema: {"estado": "normal" if meds == [] else "alterado", "detalle": hallazgo}} if hallazgo else None,
+                diagnostico_presuntivo=diagnostico, tratamiento_items=items,
+                vacunas_items=[vacuna] if vacuna else None, indicaciones=indicaciones,
+                pronostico="favorable",
+            )
+            h.creado_en = h.fecha      # se registró en el momento, no el día de la siembra
+            db.add(h)
+            db.flush()
+            sincronizar_desde_historia(db, h)
+            if h.fecha < pac.creado_en:
+                pac.creado_en = h.fecha      # nadie es atendido antes de estar registrado
+            if items and random.random() < .6:
+                db.add(Receta(paciente_id=pac.id, veterinario_id=vet.id, firmado_por=vet.nombre,
+                              fecha=dia, diagnostico=diagnostico, indicaciones=indicaciones, items=items))
+            return h
+
+        def vacunar(pac, dias_atras, nombre, vet, **extra):
+            dia = hoy - timedelta(days=dias_atras)
+            atender(pac, dias_atras, ("vacunacion", f"Vacuna {nombre}", "Llega sano para su vacuna anual.",
+                                      None, None, "Clínicamente sano", [],
+                                      "Es normal que hoy esté más tranquilo. Sin baño por una semana.", 38.5),
+                    vet, vacuna={"vacuna": nombre, "lote": f"V-{random.randint(1000, 9999)}",
+                                 "proxima_dosis": (dia + timedelta(days=365)).isoformat()}, **extra)
+
+        # Rocco: un año de historia que se puede contar en un minuto.
+        vomito, piel, cojera, oido, herida, sobrepeso, chequeo = CASOS
+        vacunar(rocco, 372, "Antirrábica", vets[0], peso=11.4)       # ya venció: toca llamar
+        vacunar(rocco, 350, "Quíntuple", vets[0], peso=11.6)         # vence en dos semanas
+        atender(rocco, 210, chequeo, vets[0], peso=12.0)
+        atender(rocco, 95, piel, vets[2], peso=12.7)
+        atender(rocco, 40, sobrepeso, vets[0], peso=13.6)
+        atender(rocco, 2, vomito, vets[0], peso=13.2)                # tratamiento en curso
+
+        otros = pacientes[1:]
+        for pac in otros:
+            nombre = "Antirrábica" if pac.especie == "Canino" else "Triple felina"
+            if random.random() < .75:
+                vacunar(pac, random.randint(60, 395), nombre, random.choice(vets))
+        perros = [p for p in otros if p.especie == "Canino"]
+        for dias_atras in range(185, 0, -1):
+            if (hoy - timedelta(days=dias_atras)).weekday() == 6:
+                continue
+            # Más movimiento en las dos últimas semanas, que es lo que enseña la portada.
+            for _ in range(random.choice([2, 3, 4] if dias_atras < 12 else [0, 1, 1, 2])):
+                caso = random.choice(CASOS)
+                # El antiinflamatorio de este caso es de perro: no se le pone a un gato.
+                atender(random.choice(perros if caso is cojera else otros), dias_atras, caso, random.choice(vets))
+
+        for pac in random.sample(pacientes, 20):
+            dia = hoy - timedelta(days=random.randint(5, 105))
+            db.add(RegistroClinico(paciente_id=pac.id, tipo="antiparasitario", fecha=dia,
+                                   producto="Bravecto 10-20 kg" if pac.especie == "Canino" else "Pipeta para gato",
+                                   validez_dias=90, proxima_fecha=dia + timedelta(days=90),
+                                   registrado_por="demo_vet"))
+
+        # ── Turnos ──────────────────────────────────────────────────────────
+        def turno(pac, dia, hora, minuto, vet, motivo, estado):
+            inicio = momento(dia, hora, minuto)
+            db.add(Cita(paciente_id=pac.id, fecha_hora=inicio, fecha_fin=inicio + timedelta(minutes=30),
+                        veterinario_id=vet.id, motivo=motivo, estado=estado, creado_por="demo_admin",
+                        creado_en=min(inicio, ahora) - timedelta(days=random.randint(1, 6))))
+
+        for dia in range(-45, 9):
+            fecha = hoy + timedelta(days=dia)
+            if fecha.weekday() == 6 and dia:
+                continue
+            # Horas y mascotas sin repetir en el día: nadie está en dos sitios a la vez.
+            huecos = random.sample([(h, m) for h in range(9, 18) for m in (0, 30) if (h, m) != (16, 0)],
+                                   7 if dia == 0 else random.randint(3, 6))
+            for (hora, minuto), pac in zip(sorted(huecos), random.sample(otros, len(huecos))):
+                if momento(fecha, hora, minuto) < ahora:
+                    estado = "atendida" if random.random() < .92 else "cancelada"
+                else:
+                    estado = random.choice(["pendiente", "confirmada", "confirmada"])
+                turno(pac, fecha, hora, minuto, random.choice(vets),
+                      random.choice(["Control", "Vacunación", "Consulta general", "Desparasitación"]), estado)
+        turno(rocco, hoy, 16, 0, vets[0], "Control de gastroenteritis",
+              "confirmada" if momento(hoy, 16) > ahora else "atendida")
+
+        # ── Asistencia del último mes ───────────────────────────────────────
+        letras = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"]
+        for dias_atras in range(30, -1, -1):
+            dia = hoy - timedelta(days=dias_atras)
+            for u in [recepcion, *vets]:
+                if letras[dia.weekday()] not in (u.dias_laborales or "lun,mar,mie,jue,vie,sab"):
+                    continue
+                entrada = momento(dia, int((u.hora_entrada or "08:00")[:2])) + timedelta(minutes=random.randint(-12, 14))
+                if entrada > ahora:
+                    continue
+                salida = entrada + timedelta(hours=8, minutes=random.randint(0, 25))
+                db.add(Asistencia(usuario_id=u.id, fecha=dia, hora_ingreso=entrada,
+                                  hora_salida=salida if salida < ahora else None, registrado_por="demo_admin"))
+
+        # ── Ventas de seis meses ────────────────────────────────────────────
+        # Seis meses y no dos semanas: así el reporte de 90 días tiene con qué compararse.
+        clientes = db.query(Cliente).all()
+        fijos = [x for x in servicios if not x.precio_variable]
+        planes, vendido = [], {p.id: 0 for p in productos}
+        for dias_atras in range(185, -1, -1):
+            dia = hoy - timedelta(days=dias_atras)
+            if dia.weekday() == 6 and dias_atras:
+                continue
+            cuantas = random.randint(2, 4) + (dia.weekday() == 5) + (dias_atras < 60) + (dias_atras < 25)
+            for _ in range(cuantas):
+                cuando = momento(dia, random.randint(9, 18), random.choice([5, 20, 35, 50]))
+                if cuando > ahora:
+                    continue
+                lineas = []
+                for x in random.sample(productos + fijos * 2, random.randint(1, 3)):
+                    es_producto = isinstance(x, Producto)
+                    if any(x is y for y, _c in lineas):
+                        continue
+                    cant = random.choice([1, 1, 1, 2]) if es_producto else 1
+                    lineas.append((x, cant))
+                    if es_producto:
+                        vendido[x.id] += cant
+                planes.append((cuando, lineas))
+        planes.sort(key=lambda p: p[0])
+
+        # El inventario cuadra: entró lo vendido más lo que queda en el estante.
+        saldo = {}
+        inicio_inventario = momento(hoy - timedelta(days=190), 9)
+        for p in productos:
+            saldo[p.id] = p.stock + vendido[p.id]
+            db.add(MovimientoInventario(producto_id=p.id, tipo="entrada", cantidad=saldo[p.id],
+                                        stock_resultante=saldo[p.id], motivo="Stock inicial",
+                                        fecha=inicio_inventario))
+        for cuando, lineas in planes:
+            venta = Venta(cliente_id=random.choice(clientes).id, fecha=cuando, descuento_pct=0,
+                          total=sum(float(x.precio) * c for x, c in lineas),
+                          metodo_pago=random.choice(["efectivo", "efectivo", "tarjeta", "yape", "yape", "plin"]))
+            db.add(venta)
+            db.flush()
+            for x, cant in lineas:
+                es_producto = isinstance(x, Producto)
+                db.add(VentaItem(venta_id=venta.id, descripcion=x.nombre, cantidad=cant, precio_unitario=x.precio,
+                                 **({"producto_id": x.id} if es_producto else {"servicio_id": x.id})))
+                if es_producto:
+                    saldo[x.id] -= cant
+                    db.add(MovimientoInventario(producto_id=x.id, tipo="salida", cantidad=-cant,
+                                                stock_resultante=saldo[x.id], motivo="Venta de producto",
+                                                referencia=f"Venta B-{venta.id:06d}", fecha=cuando))
 
         db.commit()
 
@@ -340,7 +472,7 @@ def sembrar(url: str) -> None:
         for tabla, etiqueta in [
             ("clientes", "clientes"), ("pacientes", "mascotas"),
             ("historias_clinicas", "historias"), ("citas", "turnos"),
-            ("productos", "productos"), ("servicios", "servicios"),
+            ("tratamientos", "tratamientos"), ("productos", "productos"), ("servicios", "servicios"),
             ("ventas", "ventas"), ("usuarios", "usuarios"),
         ]:
             print(f"    {etiqueta:<12} {n(tabla)}")

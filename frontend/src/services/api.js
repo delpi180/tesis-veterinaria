@@ -55,6 +55,8 @@ async function request(path, options = {}) {
       // Errores de validación de FastAPI → mensaje legible
       detail = detail.map(e => e?.msg ?? '').filter(Boolean).join('; ')
     }
+    // Con este código se encuentra el fallo exacto en el registro del servidor
+    if (body?.codigo) detail = `${detail} (código ${body.codigo})`
     throw new Error(detail || `Error del servidor: HTTP ${res.status}`)
   }
 

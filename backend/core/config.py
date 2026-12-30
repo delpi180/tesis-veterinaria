@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     max_audio_duration_seconds: int = 900
     allowed_audio_formats: str = "webm,mp3,wav,m4a,ogg"
 
+    # Si OpenAI falla, llenar lo que se pueda con reglas en vez de devolver un
+    # error. Con MODULOS_TESIS encendido no se usa: ensuciaría las mediciones.
+    ia_respaldo: bool = True
+
     # Autenticación (sobreescribir en producción vía variables de entorno)
     auth_usuario: str = "admin"
     auth_password: str = "vetlospinos"

@@ -18,7 +18,7 @@ interface ErrorSistema {
 }
 
 const fmtFechaHora = (iso?: string | null) => iso
-  ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
   : '—'
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 

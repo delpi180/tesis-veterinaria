@@ -7,11 +7,12 @@ from fastapi import (
     APIRouter, Depends, Form, HTTPException, Query, Request, Response,
     UploadFile, File, status,
 )
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
-from models import Cita, Cliente, DocumentoPaciente, Paciente, HistoriaClinica, RegistroClinico, Receta, Usuario, VacunaAvisada
+from models import Cita, Cliente, DocumentoPaciente, Paciente, HistoriaClinica, RegistroClinico, Receta, Tratamiento, Usuario, VacunaAvisada
 from schemas import (
     CambiarResponsableIn,
     PacienteOut, PacienteUpdate,
@@ -23,6 +24,7 @@ from schemas import (
 from core.deps import usuario_actual
 from services.tratamientos import sincronizar_desde_historia as sincronizar_tratamientos
 from services.resumen_previo import armar_resumen_previo
+from services import seguridad_medicacion
 from core.tiempo import PERU_TZ, hoy_peru
 
 router = APIRouter(prefix="/api/pacientes", tags=["Pacientes"])
@@ -439,6 +441,27 @@ def resumen_previo(paciente_id: int, db: Session = Depends(get_db)):
     if not paciente:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
     return armar_resumen_previo(db, paciente)
+
+
+class RevisarMedicacionIn(BaseModel):
+    medicamentos: list[str] = Field(default_factory=list, max_length=50)
+
+
+@router.post("/{paciente_id}/revisar-medicacion")
+def revisar_medicacion(paciente_id: int, body: RevisarMedicacionIn, db: Session = Depends(get_db)):
+    """Alergias, interacciones y duplicados de lo que se está por recetar. No guarda nada."""
+    paciente = db.get(Paciente, paciente_id)
+    if not paciente:
+        raise HTTPException(status_code=404, detail="Paciente no encontrado")
+    en_curso = [
+        t.medicamento
+        for t in db.query(Tratamiento).filter(Tratamiento.paciente_id == paciente_id).all()
+        if t.estado_actual == "en_curso"
+    ]
+    return {"alertas": seguridad_medicacion.revisar(
+        body.medicamentos, especie=paciente.especie, alergias=paciente.alergias,
+        condiciones=paciente.condiciones_cronicas, en_curso=en_curso,
+    )}
 
 
 @router.get("/{paciente_id}/historias/", response_model=list[HistoriaClinicaOut])

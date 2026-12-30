@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent as TeclaReact, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Empty, Flex, Input, Modal, Spin, Typography } from 'antd'
 import type { InputRef } from 'antd'
-import { CalendarOutlined, MedicineBoxOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons'
+import { CalendarOutlined, EnterOutlined, MedicineBoxOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons'
 import { api } from '../services/api'
 import { BRAND } from '@src/core/color'
+import { SECCION_ADMIN, SECCION_CLINICA, visibles } from '@src/core/navegacion'
 
 const { Text } = Typography
 
@@ -13,7 +14,9 @@ interface Item { id?: number; nombre?: string; name?: string; telefono?: string;
   propietario?: string; motivo?: string; titulo?: string; fecha?: string; hora?: string; resumen?: string; paciente?: string; paciente_id?: number }
 interface Resultados { clientes?: Item[]; pacientes?: Item[]; citas?: Item[]; historias?: Item[] }
 
-/** Búsqueda global (Ctrl+K): clientes, mascotas, citas e historias clínicas de toda la clínica. */
+const plano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** Búsqueda global (Ctrl+K): ir a una pantalla, clientes, mascotas, citas e historias clínicas de toda la clínica. */
 export default function GlobalSearch({ onAbrir }: { onAbrir?: () => void }) {
   const [abierto, setAbierto] = useState(false)
   const [consulta, setConsulta] = useState('')
@@ -55,11 +58,30 @@ export default function GlobalSearch({ onAbrir }: { onAbrir?: () => void }) {
     clearTimeout(espera.current)
     espera.current = setTimeout(() => buscar(v), 300)
   }
+  // Flechas para moverse y Enter para abrir: se recorren los botones que están a la
+  // vista, sin llevar una segunda lista en paralelo.
+  const listaRef = useRef<HTMLDivElement>(null)
+  const alTeclado = (e: TeclaReact) => {
+    const botones = [...(listaRef.current?.querySelectorAll<HTMLButtonElement>('button[data-opcion]') ?? [])]
+    if (!botones.length) return
+    const actual = botones.indexOf(document.activeElement as HTMLButtonElement)
+    if (e.key === 'ArrowDown') { e.preventDefault(); botones[(actual + 1) % botones.length].focus() }
+    else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (actual <= 0) inputRef.current?.focus()
+      else botones[actual - 1].focus()
+    } else if (e.key === 'Enter' && actual === -1 && !cargando) { e.preventDefault(); botones[0].click() }
+  }
+
+  const q = plano(consulta.trim())
+  const pantallas = visibles([...SECCION_CLINICA, ...SECCION_ADMIN])
+    .filter(p => !q || plano(p.label).includes(q))
+    .slice(0, q ? 4 : 6)
   const ir = (ruta: string) => { cerrar(); navigate(ruta) }
 
   const total = (resultados?.clientes?.length ?? 0) + (resultados?.pacientes?.length ?? 0)
     + (resultados?.citas?.length ?? 0) + (resultados?.historias?.length ?? 0)
-  const sinResultados = resultados && total === 0 && consulta.trim().length >= 2
+  const sinResultados = resultados && total === 0 && consulta.trim().length >= 2 && pantallas.length === 0
 
   return (
     <>
@@ -76,18 +98,24 @@ export default function GlobalSearch({ onAbrir }: { onAbrir?: () => void }) {
       <Modal open={abierto} onCancel={cerrar} footer={null} closable={false} destroyOnHidden width={520}
         afterOpenChange={o => { if (o) inputRef.current?.focus() }} style={{ top: 72 }}
         styles={{ body: { padding: 0 }, container: { padding: 0, overflow: 'hidden' } }}>
+        <div onKeyDown={alTeclado}>
         <Flex align="center" gap={8} style={{ padding: '12px 16px', borderBottom: `1px solid ${BRAND.border}` }}>
           <SearchOutlined style={{ color: BRAND.textSecondary }} />
           {/* 16px de fuente: por debajo el navegador del celular hace zoom al enfocar */}
           <Input ref={inputRef} variant="borderless" allowClear value={consulta} onChange={e => alEscribir(e.target.value)}
-            placeholder="Mascota, dueño, DNI…" aria-label="Buscar" style={{ fontSize: 16, flex: 1 }} />
+            placeholder="Mascota, dueño, DNI o pantalla…" aria-label="Buscar" style={{ fontSize: 16, flex: 1 }} />
         </Flex>
 
-        <div style={{ maxHeight: '60vh', overflowY: 'auto', overscrollBehavior: 'contain' }}>
-          {cargando && <Flex justify="center" style={{ padding: 24 }}><Spin /></Flex>}
+        <div ref={listaRef} style={{ maxHeight: '60vh', overflowY: 'auto', overscrollBehavior: 'contain' }}>
           {!cargando && sinResultados && <Empty style={{ padding: '24px 0' }} image={Empty.PRESENTED_IMAGE_SIMPLE} description={`Sin resultados para "${consulta}"`} />}
-          {!cargando && !resultados && <Text type="secondary" style={{ display: 'block', padding: 24, textAlign: 'center' }}>Escribe al menos 2 caracteres para buscar</Text>}
+          {pantallas.length > 0 && (
+            <div style={{ paddingTop: 8 }}>
+              <Seccion titulo="Ir a" icono={<EnterOutlined />} items={pantallas.map(p => ({ nombre: p.label, titulo: p.to }))}
+                alElegir={i => ir(i.titulo!)} etiqueta={i => i.nombre!} detalle={() => null} />
+            </div>
+          )}
 
+          {cargando && <Flex justify="center" style={{ padding: 24 }}><Spin /></Flex>}
           {!cargando && total > 0 && resultados && (
             <div style={{ padding: '8px 0' }}>
               <Seccion titulo="Clientes" icono={<UserOutlined />} items={resultados.clientes}
@@ -114,6 +142,12 @@ export default function GlobalSearch({ onAbrir }: { onAbrir?: () => void }) {
             </div>
           )}
         </div>
+        <Flex gap={16} style={{ padding: '8px 16px', borderTop: `1px solid ${BRAND.border}`, background: BRAND.panel }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>↑ ↓ moverse</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>Enter abrir</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>Esc cerrar</Text>
+        </Flex>
+        </div>
       </Modal>
     </>
   )
@@ -133,7 +167,7 @@ function Seccion({ titulo, icono, items, alElegir, etiqueta, detalle }: {
         const sub = detalle(item)
         return (
           // Filas altas: con menos de 40 px se erraba el toque entre dos mascotas del mismo nombre.
-          <button key={item.id ?? idx} type="button" className="fila-hover" onClick={() => alElegir(item)}
+          <button key={item.id ?? idx} type="button" data-opcion className="fila-hover" onClick={() => alElegir(item)}
             style={{ display: 'block', width: '100%', textAlign: 'left', padding: '10px 16px', border: 0, background: 'transparent', cursor: 'pointer', font: 'inherit', color: BRAND.text }}>
             <div style={{ fontWeight: 600 }}>{etiqueta(item)}</div>
             {sub && <div style={{ fontSize: 12, color: BRAND.textSecondary }}>{sub}</div>}

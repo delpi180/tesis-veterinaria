@@ -10,21 +10,27 @@ La plataforma está diseñada con una arquitectura Cliente-Servidor moderna, sep
 
 ### Frontend (SPA)
 *   **Framework:** React 19 + Vite 8
-*   **Estilos:** Tailwind CSS v4
-*   **Iconos:** Lucide React
-*   **Gráficos e Informes:** Recharts (Data Viz) y jsPDF (Exportación de Historias)
+*   **Interfaz:** Ant Design 6 + TypeScript
+*   **Gráficos e informes:** Recharts y jsPDF
 *   **Enrutamiento:** React Router DOM v7
 
 ### Backend (API REST)
 *   **Framework:** FastAPI (Python 3.10+)
 *   **ORM y Base de Datos:** SQLAlchemy 2.0 + Alembic (Migraciones) + PostgreSQL (psycopg 3)
-*   **Autenticación:** JWT (JSON Web Tokens) con Pydantic Settings
+*   **Autenticación:** tokens propios firmados con HMAC-SHA256 y permisos por rol
 *   **Testing:** Pytest
 
 ### Integraciones de Inteligencia Artificial (IA)
 A diferencia de versiones anteriores, el sistema ahora utiliza servicios de IA especializados en la nube para maximizar la velocidad y precisión:
 *   **Transcripción de Voz:** Deepgram SDK (Modelo `Nova-3`)
 *   **Estructuración Clínica (NLP a SOAP):** OpenAI API (Modelo `GPT-4o-mini`)
+
+---
+
+Si OpenAI no responde, un extractor por reglas llena lo que reconoce y lo avisa en pantalla; el dictado nunca se pierde. Se apaga con `IA_RESPALDO=false`.
+
+### Demostración local
+`iniciar_demo.bat` levanta una clínica ficticia en la PC, sin tocar producción.
 
 ---
 
@@ -95,7 +101,7 @@ tesis-veterinaria/
 ### 1. Variables de Entorno (Backend)
 Dentro de la carpeta `backend/`, copia el archivo `.env.example` y renómbralo a `.env`. Configura las credenciales necesarias:
 *   URL de conexión a la Base de Datos.
-*   Tokens de JWT (Secret Key).
+*   `AUTH_SECRET`: cadena larga y aleatoria para firmar las sesiones.
 *   `DEEPGRAM_API_KEY`
 *   `OPENAI_API_KEY`
 

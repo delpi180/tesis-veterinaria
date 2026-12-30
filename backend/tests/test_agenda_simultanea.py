@@ -8,7 +8,9 @@ turnos encima a la misma hora.
     python -m pytest tests/test_agenda_simultanea.py -v
 """
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Barrier
 
 from sqlalchemy import text
 
@@ -142,3 +144,31 @@ def test_la_proxima_cita_de_una_consulta_no_duplica_al_doctor(client, admin):
                 db.commit()
             finally:
                 db.close()
+
+
+def test_dos_recepcionistas_en_el_mismo_instante(client, admin):
+    """Ocho peticiones a la vez por el mismo doctor y la misma hora: entra una sola.
+
+    Revisar y después guardar no basta: sin candado, varias peticiones pasan la
+    revisión antes de que alguna haya guardado."""
+    doc = _tres_doctores(client, admin)[0]
+    pacientes = _pacientes(client, admin, 8)
+    cuando = (datetime.now(timezone.utc) + timedelta(days=402)).replace(
+        hour=10, minute=0, second=0, microsecond=0)
+    salida = Barrier(8)
+
+    def agendar(pac):
+        salida.wait()
+        return client.post("/api/citas/", json={
+            "paciente_id": pac, "fecha_hora": cuando.isoformat(),
+            "motivo": "QA mismo instante", "veterinario_id": doc["id"],
+        }, headers=admin)
+
+    respuestas = []
+    try:
+        with ThreadPoolExecutor(8) as hilos:
+            respuestas = list(hilos.map(agendar, pacientes))
+        codigos = sorted(r.status_code for r in respuestas)
+        assert codigos == [201] + [409] * 7
+    finally:
+        _borrar_citas([r.json()["id"] for r in respuestas if r.status_code == 201])

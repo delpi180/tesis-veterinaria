@@ -3,6 +3,7 @@ Tests del pipeline de extracción de historia clínica.
 La llamada a OpenAI se mockea para que sean rápidos y deterministas.
 """
 import json
+from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock
 
 from services import historia_extractor as H
@@ -73,7 +74,8 @@ def test_extraer_historia_estructura(monkeypatch):
     assert r["datos"]["motivo_consulta"] == "vómitos"
     assert r["datos"]["mucosas"] == "palidas"
     # fecha relativa resuelta
-    assert r["datos"]["proxima_cita"].startswith("2026-")
+    esperada = datetime.now(H._LIMA_TZ).date() + timedelta(days=7)
+    assert r["datos"]["proxima_cita"] == esperada.isoformat()
     # alerta de rango detectada
     assert "temperatura_c" in r["alertas_rango"]
     # inferencia de hidratacion descartada (campo en null), mucosas conservada
@@ -297,3 +299,14 @@ def test_normal_anormal_solo_de_los_sistemas_anotados(monkeypatch):
         datos = H.extraer_historia("Corazón sin soplos")["datos"]
     assert datos["examen_estado"] == {"cardiovascular": "normal"}
     assert datos["alimentacion_libre_demanda"] is None
+
+
+def test_el_estado_no_se_repite_en_el_hallazgo():
+    from services.historia_extractor import _ESTADO_AL_INICIO, _quitar_sin_respaldo
+
+    assert _ESTADO_AL_INICIO.sub("", "anormal, con dolor abdominal leve") == "dolor abdominal leve"
+    assert _ESTADO_AL_INICIO.sub("", "normal, sin soplos") == "sin soplos"
+    assert _ESTADO_AL_INICIO.sub("", "normal") == "normal"
+    datos = {"tipo_consulta": "urgencia"}
+    _quitar_sin_respaldo(datos, "Paciente con vómitos desde ayer")
+    assert datos["tipo_consulta"] is None

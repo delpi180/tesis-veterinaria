@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Alert, Button, Card, Col, Empty, Flex, Row, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Card, Col, Empty, Flex, Grid, Row, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
   DeleteOutlined, EditOutlined, LeftOutlined, MedicineBoxOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined,
@@ -36,7 +36,7 @@ interface InfoPaciente { nombre: string; especie: string; propietario: string; c
 
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 const pad2 = (n: number) => String(n).padStart(2, '0')
-const formatHora = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+const formatHora = (iso: string) => new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const formatFecha = (iso: string) => new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
 const SIN_INFO: InfoPaciente = { nombre: '(sin nombre)', especie: '-', propietario: '-' }
 const mayus = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -153,6 +153,7 @@ export default function Turnos() {
   const panelFecha = mayus(new Date(viewYear, viewMonth, panelDia).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))
   const panelEsHoy = isCurrentMonth && panelDia === todayDay
   const turnosDia = citasDelDia(panelDia).sort((a, b) => +new Date(a.fecha_hora) - +new Date(b.fecha_hora))
+  const movil = !Grid.useBreakpoint().md   // siete botones grandes no caben en un celular
   const weeks = buildCalendar(viewYear, viewMonth)
 
   const cambiarMes = (delta: number) => {
@@ -307,7 +308,7 @@ export default function Turnos() {
                 <Button type="text" icon={<RightOutlined />} aria-label="Mes siguiente" onClick={() => cambiarMes(1)} />
               </Flex>
               <div style={{ padding: '8px 12px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', textAlign: 'center' }}>
                   {DIAS_SEMANA.map(d => <Text key={d} type="secondary" strong style={{ fontSize: 12, padding: '8px 0' }}>{d}</Text>)}
                   {weeks.flat().map((dia, i) => {
                     if (!dia) return <span key={i} />
@@ -315,7 +316,7 @@ export default function Turnos() {
                     const esSel = dia === selected
                     return (
                       <div key={i} style={{ display: 'grid', placeItems: 'center', padding: 2 }}>
-                        <Button shape="circle" size="large" type={esHoy ? 'primary' : esSel ? 'default' : 'text'}
+                        <Button shape="circle" size={movil ? 'middle' : 'large'} type={esHoy ? 'primary' : esSel ? 'default' : 'text'}
                           aria-label={`Día ${dia}${diasConTurno.has(dia) ? ', con turnos' : ''}`} aria-pressed={esSel}
                           onClick={() => setSelected(dia)}
                           style={{ position: 'relative', ...(esSel && !esHoy ? { borderColor: BRAND.primary, color: BRAND.primary, fontWeight: 600 } : {}) }}>

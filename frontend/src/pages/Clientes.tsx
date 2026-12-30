@@ -74,7 +74,7 @@ const fechaCorta = (iso: string) =>
   new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima' })
 const fechaHora = (iso: string) =>
   new Date(iso).toLocaleString('es-PE', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima',
+    day: '2-digit', month: 'short', year: 'numeric', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima',
   })
 const lecturaEdad = (e?: number | null) => (e == null ? null : `${e} año${e !== 1 ? 's' : ''}`)
 

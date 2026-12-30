@@ -18,6 +18,7 @@ import ColumnaPaciente from '../components/consulta/ColumnaPaciente'
 import Disposicion from '../components/consulta/Disposicion'
 import type { FichaPaciente, FichaResponsable, TurnoPaciente } from '../components/consulta/ColumnaPaciente'
 import type { ProductoInventario } from '../components/consulta/TablaProductos'
+import AlertasMedicacion from '../components/AlertasMedicacion'
 import TarjetaConsulta from '../components/consulta/TarjetaConsulta'
 import EleccionModo from '../components/consulta/EleccionModo'
 import SelectorCaso from '../components/consulta/SelectorCaso'
@@ -115,6 +116,7 @@ export default function HistoriasClinicas() {
   const [casoCodigo, setCasoCodigo] = useState<string | null>(null)
   const [datosIA, setDatosIA] = useState<DatosIA | null>(null)
   // Palabras del dictado que la IA no puso en ningún campo: se muestran para no perderlas en silencio
+  const [sinIA, setSinIA] = useState(false)   // el dictado se procesó sin IA (servicio caído)
   const [sinUbicar, setSinUbicar] = useState<string[]>([])
   const [inferenciasBrut, setInferenciasBrut] = useState<Record<string, string>>({})
   const [highlights, setHighlights] = useState<Record<string, Resaltado>>({})
@@ -555,14 +557,16 @@ export default function HistoriasClinicas() {
               {(modo === 'ia' || !reducido) && (
                 <VoiceTextProcessor
                   soloVolki
-                  onResult={({ datos, inferencias, alertas_rango, transcripcion, sin_ubicar, etapas }: {
+                  onResult={({ datos, inferencias, alertas_rango, transcripcion, sin_ubicar, etapas, motor }: {
                     datos: DatosIA
                     inferencias: Record<string, string>
                     alertas_rango: Record<string, unknown>
                     transcripcion: string
                     sin_ubicar?: string[]
                     etapas?: EtapasIA
+                    motor?: 'ia' | 'respaldo'
                   }) => {
+                    setSinIA(motor === 'respaldo')
                     setEtapasIA(etapas ?? null)
                     setSinUbicar(Array.isArray(sin_ubicar) ? sin_ubicar : [])
                     // `applyIA` marca que este registro se asistió con IA
@@ -577,6 +581,14 @@ export default function HistoriasClinicas() {
                     const n = contarCamposLlenos(datos)
                     return n ? `${n} campo${n > 1 ? 's' : ''} completado${n > 1 ? 's' : ''}` : 'No se detectaron datos'
                   }}
+                />
+              )}
+
+              {sinIA && (
+                <Alert
+                  type="warning" showIcon closable onClose={() => setSinIA(false)}
+                  title="La IA no respondió: se llenó con el extractor de respaldo"
+                  description="Reconoce signos vitales, medicamentos y fechas, pero menos que la IA. El dictado completo quedó en «Detalle»; revisa cada campo."
                 />
               )}
 
@@ -706,6 +718,7 @@ export default function HistoriasClinicas() {
                     setVacunas={v => setLista('vacunas_items', v)} catalogoVacunas={catalogoVacunas}
                     especie={paciente?.especie}
                     medicamentos={medicamentos} productos={productos} senalIA={senalIA}
+                    avisosRp={<AlertasMedicacion pacienteId={id} medicamentos={form.tratamiento_items.map(t => t.medicamento)} />}
                     accionesRp={(
                       <Space>
                         <Button size="small" icon={<WhatsAppOutlined />} disabled={!hayRp} onClick={() => sacarRp('enviar')}>Enviar</Button>

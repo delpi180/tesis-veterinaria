@@ -60,7 +60,7 @@ export default function SistemaPanel() {
 
   const m = hist.muestras
   const serie = [...m].reverse().map(x => ({
-    hora: new Date(x.fecha).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+    hora: new Date(x.fecha).toLocaleTimeString('es-PE', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }),
     p50: x.lat_p50_ms, p95: x.lat_p95_ms, p99: x.lat_p99_ms,
   }))
 

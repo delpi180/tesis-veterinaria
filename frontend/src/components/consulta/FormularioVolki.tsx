@@ -52,6 +52,8 @@ interface Props {
   senalIA: number
   /** «Enviar» y «Descargar» de la receta, como en Volki. */
   accionesRp?: ReactNode
+  /** Alertas de lo recetado: pegadas a la tabla, donde está mirando quien receta. */
+  avisosRp?: ReactNode
   /** Los botones del pie (Cancelar y Guardar) los pone la pantalla. */
   children?: ReactNode
 }
@@ -66,7 +68,7 @@ function tieneDatos(form: FormConsulta, panel: Panel): boolean {
 export default function FormularioVolki({
   form, resaltados: hl, set, setEop, setLibreDemanda, setTratamientos, setProductosAplicados,
   setVacunas, catalogoVacunas, especie,
-  medicamentos, productos, senalIA, accionesRp, children,
+  medicamentos, productos, senalIA, accionesRp, avisosRp, children,
 }: Props) {
   const { token } = theme.useToken()
   const [abiertos, setAbiertos] = useState<Panel[]>([])
@@ -229,6 +231,7 @@ export default function FormularioVolki({
             items={form.tratamiento_items} desde={form.fecha || undefined}
             medicamentos={medicamentos} onChange={setTratamientos}
           />
+          {avisosRp}
         </Flex>
       </Flex>
     ),

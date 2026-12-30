@@ -18,7 +18,7 @@ const DIA_LABEL: Record<string, string> = { lun: 'Lun', mar: 'Mar', mie: 'Mié',
 const fmtFecha = (iso?: string | null) => iso
   ? new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 const fmtHora = (iso?: string | null) => iso
-  ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '—'
+  ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 
 interface Usuario {

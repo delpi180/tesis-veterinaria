@@ -66,7 +66,7 @@ export const fmtMoneda = (n: number | string) =>
 export const fmtFecha = (iso: string) =>
   new Date(iso).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
 export const fmtHora = (iso: string) =>
-  new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+  new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 export const nroBoleta = (id: number) => `B-${String(id).padStart(6, '0')}`
 
 export const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')

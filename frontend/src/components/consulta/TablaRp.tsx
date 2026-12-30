@@ -103,7 +103,8 @@ export default function TablaRp({ items, onChange, desde, medicamentos = [] }: P
   return (
     <Flex vertical gap={8}>
       <Table
-        size="small" pagination={false} rowKey="_i"
+        // Sin un ancho mínimo, en una laptop la casilla de la dosis quedaba de una letra
+        size="small" pagination={false} rowKey="_i" tableLayout="fixed" scroll={{ x: 860 }}
         columns={columnas}
         dataSource={items.map((it, _i) => ({ ...it, _i }))}
         locale={{ emptyText: 'No hay medicamentos. Pulsa «Agregar».' }}

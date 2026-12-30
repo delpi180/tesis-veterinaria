@@ -34,7 +34,7 @@ const DIAS_ADELANTE = 7  // vacunas y desparasitaciones: lo vencido y lo que toc
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const sumarDias = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 const fmtFecha = (s: string) => new Date(s.length === 10 ? s + 'T00:00:00' : s).toLocaleDateString('es-PE', { day: '2-digit', month: 'short' })
-const fmtHora = (s: string) => new Date(s).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+const fmtHora = (s: string) => new Date(s).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 
 function wa(telefono: string | null | undefined, mensaje: string) {

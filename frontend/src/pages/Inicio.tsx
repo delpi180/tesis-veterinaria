@@ -1,3 +1,4 @@
+import dayjs from 'dayjs'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Card, Col, Empty, Row, Skeleton, Space, Statistic, Tag, Tooltip, Typography } from 'antd'
@@ -29,6 +30,8 @@ interface Cita {
   estado: string
 }
 interface VacunaProxima {
+  /** Próxima dosis como fecha; null si se anotó como texto libre. */
+  fecha?: string | null
   paciente_id: number
   cliente_id?: number
   vacuna: string
@@ -58,7 +61,7 @@ interface Resumen {
 const fmtMoneda = (n?: number) =>
   `S/ ${Number(n ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const fmtHora = (iso: string) =>
-  new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })
+  new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Lima' })
 
 const HOY_IDX = (new Date().getDay() + 6) % 7
 
@@ -124,7 +127,10 @@ export default function Inicio() {
   // Reponer y caducar son dos problemas de inventario distintos, pero para
   // quien mira el panel es una sola pregunta: "¿algo requiere mi atención?"
   const alertasInv = stockBajo.length + porVencer.length
-  const vacunas = data?.vacunas_proximas ?? []
+  // Solo lo que toca ya: vencidas y próximos 30 días. Con el refuerzo anual de toda la
+  // clínica aquí, las urgentes se perdían entre las de dentro de un año.
+  const limiteVacunas = dayjs().add(30, 'day').format('YYYY-MM-DD')
+  const vacunas = (data?.vacunas_proximas ?? []).filter(v => !v.fecha || v.fecha <= limiteVacunas)
   const presentes = data?.presentes ?? []
 
   const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios)

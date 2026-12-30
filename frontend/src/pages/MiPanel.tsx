@@ -59,11 +59,11 @@ const DIAS: [string, string][] = [
 ]
 
 const fmtFechaHora = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
+  iso ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }) : '—'
 const fmtFecha = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 const fmtHora = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '—'
+  iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'
 
 const capitalizar = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 

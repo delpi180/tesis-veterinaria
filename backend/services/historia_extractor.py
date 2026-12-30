@@ -669,6 +669,7 @@ _RESPALDO_CLINICO = {
     "frecuencia_respiratoria": r"respirator|\bfr\b|rpm|respiracion|jadeo|taquipne",
     "alimentacion_libre_demanda": r"libre|disposicion",
     "alimentacion_veces_dia":  r"veces|vez al|diari|al dia|por dia",
+    "tipo_consulta":           r"urgen|emergen|control|primera vez|vacun|atropell|accident",
 }
 
 
@@ -778,6 +779,9 @@ _NOMBRES_DE_SISTEMA = {
 }
 
 
+_ESTADO_AL_INICIO = re.compile(r"^\s*(anormal|alterado|normal)\s*[,:;.]\s*(con\s+)?", re.IGNORECASE)
+
+
 def _palabras_de_los_cerrados(datos: dict) -> str:
     if not isinstance(datos, dict):
         return ""
@@ -788,6 +792,8 @@ def _palabras_de_los_cerrados(datos: dict) -> str:
     # en mucosas = "rosadas", y la palabra "mucosas" es el nombre de la casilla.
     hallazgos = datos.get("examen_particular") or {}
     extra += [p for s, p in _NOMBRES_DE_SISTEMA.items() if hallazgos.get(s)]
+    if datos.get("examen_estado"):
+        extra.append("sistema normal anormal alterado")
     for campo, palabras in _NOMBRES_DE_CASILLA.items():
         if datos.get(campo) not in (None, ""):
             extra.append(palabras)
@@ -969,6 +975,10 @@ def extraer_historia(texto: str, db=None, solo_volki: bool = False,
     parsed = _limpiar_vacios(parsed)
     estados, hallazgos = parsed.get("examen_estado") or {}, parsed.get("examen_particular") or {}
     parsed["examen_estado"] = {s: v for s, v in estados.items() if v and hallazgos.get(s)}
+    for sistema in parsed["examen_estado"]:
+        limpio = _ESTADO_AL_INICIO.sub("", hallazgos[sistema])
+        if limpio:
+            hallazgos[sistema] = limpio
 
     # Lo dictado que ningún campo recogió va a "detalle" para que no se pierda.
     # Se hace al final del post-procesado: compara contra el resultado ya limpio.

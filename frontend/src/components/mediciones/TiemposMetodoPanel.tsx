@@ -24,7 +24,7 @@ const mmss = (s?: number | null) => (s == null ? '—' : `${Math.floor(s / 60)}:
 const s1 = (s?: number | null) => (s == null ? '—' : `${s.toFixed(1)} s`)
 const n1 = (s?: number | null) => (s == null ? '' : Number(s.toFixed(2)))
 const fechaCorta = (f?: string | null) =>
-  f ? new Date(f).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
+  f ? new Date(f).toLocaleString('es-PE', { day: '2-digit', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }) : '—'
 
 const TITULO: Record<Metodo, string> = {
   ia: 'Registro con IA (por voz)',

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Grid } from 'antd'
 import MenuLateral, { BarraSuperior } from './components/MenuLateral'
 import { ToastProvider } from './components/Toast'
@@ -43,6 +43,23 @@ const Errores           = lazy(() => import('./pages/Errores'))
 const GastoIA           = lazy(() => import('./pages/GastoIA'))
 const Mediciones        = lazy(() => import('./pages/Mediciones'))
 
+// Lo que cada rol abre todo el día se descarga en segundo plano cuando el navegador
+// queda libre: el primer clic en el menú ya no espera. Con ahorro de datos, no.
+const PRECARGA = {
+  recepcionista: [() => import('./pages/Clientes'), () => import('./pages/Turnos'), () => import('./pages/Ventas'), () => import('./pages/PanelRecepcion')],
+  veterinario: [() => import('./pages/Clientes'), () => import('./pages/HistoriasClinicas'), () => import('./pages/HistorialPaciente'), () => import('./pages/Turnos')],
+}
+
+function usePrecarga() {
+  useEffect(() => {
+    if (!getToken() || navigator.connection?.saveData) return
+    const cargar = () => PRECARGA[esVeterinario() ? 'veterinario' : 'recepcionista'].forEach(f => f().catch(() => {}))
+    if (!window.requestIdleCallback) { const t = setTimeout(cargar, 2500); return () => clearTimeout(t) }
+    const id = window.requestIdleCallback(cargar, { timeout: 5000 })
+    return () => window.cancelIdleCallback(id)
+  }, [])
+}
+
 // Ruta solo para veterinarios; recepcionista es redirigida al inicio
 function SoloVet({ children }) {
   return esVeterinario() ? children : <Navigate to="/" replace />
@@ -60,6 +77,7 @@ function Home() {
 }
 
 function AppProtegida() {
+  usePrecarga()
   // Menú abierto o cerrado (botón de la barra superior de escritorio); se recuerda en este navegador
   const [menuCerrado, setMenuCerrado] = useState(() => {
     try { return localStorage.getItem('menu_cerrado') === '1' } catch { return false }

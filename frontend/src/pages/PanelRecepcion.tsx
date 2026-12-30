@@ -39,7 +39,7 @@ interface CajaHoy { total?: number; num_ventas?: number }
 
 const fmtMoneda = (n: number | string | null | undefined) =>
   `S/ ${Number(n ?? 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const fmtHora = (iso?: string | null) => iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '—'
+const fmtHora = (iso?: string | null) => iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 
 const COLOR_CITA: Record<string, string> = { pendiente: 'warning', confirmada: 'blue', atendida: 'success', cancelada: 'default' }

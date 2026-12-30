@@ -21,9 +21,11 @@ import { MEDIDAS } from '@src/core/medidas'
 
 const { Title, Text } = Typography
 
-const mismoMes = (iso: string, ref: Date) => {
-  const d = new Date(iso)
-  return d.getFullYear() === ref.getFullYear() && d.getMonth() === ref.getMonth()
+
+interface ResumenMes {
+  actual: { ingreso: number; ventas: number; ticket: number }
+  items_vendidos: number
+  top_por_monto: { nombre: string; tipo: string; cantidad: number; monto: number }[]
 }
 
 export default function Ventas() {
@@ -32,6 +34,7 @@ export default function Ventas() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const [ventas, setVentas] = useState<Venta[]>([])
+  const [delMes, setDelMes] = useState<ResumenMes | null>(null)
   const [productos, setProductos] = useState<ProductoVenta[]>([])
   const [servicios, setServicios] = useState<ServicioVenta[]>([])
   const [cargando, setCargando] = useState(true)
@@ -47,10 +50,16 @@ export default function Ventas() {
   const [posAbierto, setPosAbierto] = useState(false)
   const [clienteInicial, setClienteInicial] = useState<string | undefined>()
 
+  // Aparte de la lista: si el resumen falla, igual se puede vender
+  const cargarMes = useCallback(() => {
+    api.get('/api/dashboard/reportes').then(setDelMes).catch(() => setDelMes(null))
+  }, [])
+
   const cargar = useCallback(async () => {
     setError(null)
     try {
       api.get('/api/ventas/borradores').then(b => setBorradores(Array.isArray(b) ? b : [])).catch(() => setBorradores([]))
+      cargarMes()
       const [v, p, s] = await Promise.all([
         api.get('/api/ventas/'),
         api.get('/api/productos/'),   // solo activos
@@ -64,7 +73,7 @@ export default function Ventas() {
     } finally {
       setCargando(false)
     }
-  }, [])
+  }, [cargarMes])
 
   useEffect(() => { cargar() }, [cargar])
 
@@ -110,22 +119,10 @@ export default function Ventas() {
   }
 
   // ── Indicadores del mes actual ──
+  // Los calcula el servidor. Antes se sumaba la lista de abajo, que trae solo las últimas
+  // 50 ventas: un mes con más movimiento mostraba menos ingresos de los que hubo.
   const ahora = new Date()
-  const ventasMes = ventas.filter(v => mismoMes(v.fecha, ahora))
-  const ingresosMes = ventasMes.reduce((s, v) => s + Number(v.total), 0)
-  const unidadesMes = ventasMes.reduce((s, v) => s + v.items.reduce((si, it) => si + it.cantidad, 0), 0)
-  const ticketPromedio = ventasMes.length ? ingresosMes / ventasMes.length : 0
-
-  // Más vendidos del mes por monto (productos y servicios)
-  const acum: Record<string, { nombre: string; tipo: string; cantidad: number; monto: number }> = {}
-  ventasMes.forEach(v => v.items.forEach(it => {
-    const key = `${it.tipo}:${it.descripcion}`
-    const cur = acum[key] ?? { nombre: it.descripcion, tipo: it.tipo, cantidad: 0, monto: 0 }
-    cur.cantidad += it.cantidad
-    cur.monto += it.subtotal
-    acum[key] = cur
-  }))
-  const topItems = Object.values(acum).sort((a, b) => b.monto - a.monto).slice(0, 5)
+  const topItems = delMes?.top_por_monto ?? []
   const maxMonto = topItems.length ? topItems[0].monto : 1
 
   const hoyTexto = ahora.toLocaleDateString('es-PE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
@@ -134,10 +131,10 @@ export default function Ventas() {
   const mes = mesTexto.charAt(0).toUpperCase() + mesTexto.slice(1)
 
   const tarjetas = [
-    { titulo: 'Ingresos del mes', valor: fmtMoneda(ingresosMes), icono: <RiseOutlined /> },
-    { titulo: 'Ventas del mes', valor: String(ventasMes.length), icono: <ShoppingCartOutlined /> },
-    { titulo: 'Ítems vendidos', valor: String(unidadesMes), icono: <ShoppingOutlined /> },
-    { titulo: 'Ticket promedio', valor: fmtMoneda(ticketPromedio), icono: <CreditCardOutlined /> },
+    { titulo: 'Ingresos del mes', valor: delMes ? fmtMoneda(delMes.actual.ingreso) : '—', icono: <RiseOutlined /> },
+    { titulo: 'Ventas del mes', valor: delMes ? String(delMes.actual.ventas) : '—', icono: <ShoppingCartOutlined /> },
+    { titulo: 'Ítems vendidos', valor: delMes ? String(delMes.items_vendidos) : '—', icono: <ShoppingOutlined /> },
+    { titulo: 'Ticket promedio', valor: delMes ? fmtMoneda(delMes.actual.ticket) : '—', icono: <CreditCardOutlined /> },
   ]
 
   const abrirNueva = () => { setBorrador(null); setClienteInicial(undefined); setPosAbierto(true) }
@@ -244,7 +241,7 @@ export default function Ventas() {
                   <Text type="secondary">{t.titulo}</Text>
                   <span style={{ color: BRAND.primary }}>{t.icono}</span>
                 </Flex>
-                <div style={{ fontSize: 24, fontWeight: 500, lineHeight: '36px' }}>{cargando ? '—' : t.valor}</div>
+                <div style={{ fontSize: 'clamp(18px, 5vw, 24px)', whiteSpace: 'nowrap', fontWeight: 500, lineHeight: '36px' }}>{cargando ? '—' : t.valor}</div>
               </Card>
             </Col>
           ))}
@@ -343,6 +340,7 @@ export default function Ventas() {
         <PagoModal venta={abonando} onCerrar={() => setAbonando(null)}
           onPagado={actualizada => {
             setVentas(prev => prev.map(x => (x.id === actualizada.id ? actualizada : x)))
+            cargarMes()
             setAbonando(null)
             toast.success('Pago registrado')
           }} />
@@ -354,6 +352,7 @@ export default function Ventas() {
           onCerrar={() => setAnulando(null)}
           onAnulada={actualizada => {
             setVentas(prev => prev.map(x => x.id === actualizada.id ? actualizada : x))
+            cargarMes()
             setAnulando(null)
           }}
         />

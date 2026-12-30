@@ -531,6 +531,8 @@ def reportes(
     hoy = hoy_peru()
     d_desde = desde or hoy.replace(day=1)
     d_hasta = hasta or hoy
+    if d_desde > d_hasta or d_desde.year < 2000:
+        raise HTTPException(status_code=422, detail="Revisa las fechas del periodo.")
     ini, _ = _rango_local(d_desde)
     _, fin = _rango_local(d_hasta)
 
@@ -578,9 +580,69 @@ def reportes(
         .scalar()
     )
 
+    # ── Comparación con el periodo anterior, del mismo largo ─────────────────
+    # "S/ 7,000" no dice nada solo; "12 % más que los 30 días previos" sí.
+    n_dias = (d_hasta - d_desde).days + 1
+    ini_prev, _ = _rango_local(d_desde - timedelta(days=n_dias))
+
+    def _cifras(a, b):
+        ventas, ingreso = db.query(
+            func.count(Venta.id), func.coalesce(func.sum(Venta.total), 0),
+        ).filter(Venta.fecha >= a, Venta.fecha < b, Venta.anulada.is_(False)).one()
+        consultas = db.query(func.count(HistoriaClinica.id)).filter(
+            HistoriaClinica.fecha >= a, HistoriaClinica.fecha < b).scalar()
+        nuevas = db.query(func.count(Paciente.id)).filter(
+            Paciente.creado_en >= a, Paciente.creado_en < b).scalar()
+        return {"ingreso": float(ingreso), "ventas": int(ventas),
+                "ticket": round(float(ingreso) / ventas, 2) if ventas else 0.0,
+                "consultas": int(consultas), "mascotas_nuevas": int(nuevas)}
+
+    # ── Ingresos día por día (con los días sin ventas en cero) ───────────────
+    # El día se corta en hora de Perú, igual que el resto del panel.
+    dia_local = func.date(func.timezone("America/Lima", Venta.fecha))
+    por_dia = {
+        str(d): (float(t), int(n)) for d, t, n in
+        db.query(dia_local, func.sum(Venta.total), func.count(Venta.id))
+        .filter(Venta.fecha >= ini, Venta.fecha < fin, Venta.anulada.is_(False))
+        .group_by(dia_local).all()
+    }
+    # Tope: un rango absurdo (año 0001) no puede armar un millón de filas.
+    serie = [
+        {"fecha": f, "total": por_dia.get(f, (0.0, 0))[0], "ventas": por_dia.get(f, (0.0, 0))[1]}
+        for f in ((d_desde + timedelta(days=i)).isoformat() for i in range(min(max(n_dias, 0), 732)))
+    ]
+    metodos_pago = [
+        {"metodo": m or "efectivo", "cantidad": int(n), "total": float(t)}
+        for m, n, t in db.query(Venta.metodo_pago, func.count(Venta.id), func.sum(Venta.total))
+        .filter(Venta.fecha >= ini, Venta.fecha < fin, Venta.anulada.is_(False))
+        .group_by(Venta.metodo_pago).order_by(func.sum(Venta.total).desc()).all()
+    ]
+
+    # Lo que más ingresó, productos y servicios juntos (los `top_` de abajo van por cantidad)
+    monto = func.sum(VentaItem.cantidad * VentaItem.precio_unitario * (1 - VentaItem.descuento_pct / 100))
+    es_producto = VentaItem.producto_id.isnot(None)
+    del_periodo = (Venta.fecha >= ini, Venta.fecha < fin, Venta.anulada.is_(False))
+    top_por_monto = [
+        {"nombre": n or "—", "tipo": "producto" if p else "servicio", "cantidad": int(c), "monto": float(m)}
+        for n, p, c, m in db.query(VentaItem.descripcion, es_producto, func.sum(VentaItem.cantidad), monto)
+        .join(Venta, VentaItem.venta_id == Venta.id).filter(*del_periodo)
+        .group_by(VentaItem.descripcion, es_producto).order_by(monto.desc()).limit(5).all()
+    ]
+    items_vendidos = (
+        db.query(func.coalesce(func.sum(VentaItem.cantidad), 0))
+        .join(Venta, VentaItem.venta_id == Venta.id).filter(*del_periodo).scalar()
+    )
+
     return {
         "desde": d_desde.isoformat(),
         "hasta": d_hasta.isoformat(),
+        "dias": n_dias,
+        "items_vendidos": int(items_vendidos),
+        "top_por_monto": top_por_monto,
+        "actual": _cifras(ini, fin),
+        "anterior": _cifras(ini_prev, ini),
+        "ingresos_por_dia": serie,
+        "metodos_pago": metodos_pago,
         "total_ventas": int(total_ventas),
         "ingreso_total": float(ingreso_total),
         "top_productos": top_productos,

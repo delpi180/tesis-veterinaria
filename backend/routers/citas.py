@@ -4,7 +4,7 @@ from typing import Optional, Set
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
@@ -114,11 +114,18 @@ async def poll_sse_events():
 
 
 
+_CANDADO_AGENDA = 4101   # espacio propio de candados de Postgres para la agenda
+
+
 def _verificar_choque(db: Session, veterinario_id: Optional[int], fecha_hora, excluir_id: Optional[int] = None):
     """Control real (no solo aviso en el frontend): un mismo doctor no puede
     tener dos turnos activos (no cancelados) a la misma fecha y hora exacta."""
     if not veterinario_id:
         return
+    # Dos recepcionistas guardando en el mismo instante pasaban las dos la revisión,
+    # porque ninguna veía aún el turno de la otra. El candado es por doctor y se
+    # suelta solo al terminar la transacción: no frena la agenda de los demás.
+    db.execute(select(func.pg_advisory_xact_lock(_CANDADO_AGENDA, veterinario_id)))
     q = db.query(Cita).filter(
         Cita.veterinario_id == veterinario_id,
         Cita.fecha_hora == fecha_hora,

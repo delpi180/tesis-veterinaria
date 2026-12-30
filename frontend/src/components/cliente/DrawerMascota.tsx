@@ -37,7 +37,7 @@ interface Props {
 const fmtFecha = (iso: string) =>
   new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima' })
 const fmtHora = (iso: string) =>
-  new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })
+  new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Lima' })
 
 export default function DrawerMascota({ paciente, cliente, onCerrar, onAtender, onAgendar }: Props) {
   const navigate = useNavigate()

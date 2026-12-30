@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom'
-import { Alert, Button, Card, Col, Drawer, Empty, Flex, Row, Skeleton as EsqueletoAntd, Statistic, Table, Tabs, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Col, Drawer, Empty, Flex, Grid, Row, Skeleton as EsqueletoAntd, Statistic, Table, Tabs, Tag, Typography } from 'antd'
 import { ArrowRightOutlined, MedicineBoxOutlined } from '@ant-design/icons'
 import { BRAND, PDF_MARCA } from '@src/core/color'
 import { Download, FileText, Weight, ClipboardList, TrendingUp, Pencil, Trash2, Syringe, LayoutDashboard, Bug, Scissors, Microscope, Pill } from 'lucide-react'
@@ -49,7 +49,7 @@ const ETIQUETA_REGISTRO: Record<Registro['tipo'], string> = {
 const getLabel = (field, value) => (value ? (OPT[field]?.[value] ?? value) : value)
 
 const fmtFechaHora = (iso) =>
-  new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })
+  new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })
 const fmtFecha = (iso) =>
   new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima' })
 
@@ -559,6 +559,7 @@ export default function HistorialPaciente() {
     { id: 'recetas',    label: 'Recetas',    Icon: Pill,            count: null },
   ]
 
+  const ancho = !!Grid.useBreakpoint().md
   const responsable = cliente ? { id: cliente.id, nombre: cliente.nombre, telefono: cliente.telefono } : null
 
   const migas = [
@@ -594,6 +595,8 @@ export default function HistorialPaciente() {
       )}
     >
       <Flex vertical gap={16} className="animar">
+        {/* En el celular las acciones no caben al lado de las pestañas: van arriba, completas. */}
+        {!ancho && atender}
 
         {!avisoCerrado && state?.guardada && (
           <Alert
@@ -620,7 +623,7 @@ export default function HistorialPaciente() {
         <Tabs
           activeKey={tab}
           onChange={setTab}
-          tabBarExtraContent={atender}
+          tabBarExtraContent={ancho ? atender : undefined}
           style={{ minWidth: 0 }}
           items={TABS.map(({ id, label, Icon, count }) => ({
             key: id,

@@ -7,6 +7,7 @@ import { api, esVeterinario } from '../services/api'
 import { useToast } from './Toast'
 import { useConfirmar } from './Confirmar'
 import { nombresSimilares } from '../utils/similitud'
+import AlertasMedicacion from './AlertasMedicacion'
 import VoiceTextProcessor from './VoiceTextProcessor'
 import ItemsEditor, { ITEM_VACIO } from './recetas/ItemsEditor'
 import { descargarPDF, enviarReceta, fmtFecha } from './recetas/pdfReceta'
@@ -18,7 +19,7 @@ const { Text } = Typography
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 const hoyStr = () => dayjs().format('YYYY-MM-DD')
 const fmtFechaHora = (iso?: string | null) => iso ? new Date(iso).toLocaleString('es-PE', {
-  day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  day: '2-digit', month: 'short', year: 'numeric', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
 }) : '—'
 
 interface FormReceta { fecha: string; diagnostico: string; indicaciones: string; items: ItemReceta[] }
@@ -218,6 +219,7 @@ export default function RecetasPaciente({ pacienteId, paciente, cliente }: {
           <Form.Item label="Medicamentos" required>
             <ItemsEditor items={form.items} onChange={items => setForm(f => ({ ...f, items }))} />
           </Form.Item>
+          <AlertasMedicacion pacienteId={pacienteId} medicamentos={form.items.map(i => i.medicamento)} />
           <Form.Item label="Indicaciones para el propietario">
             <Input.TextArea rows={2} value={form.indicaciones} placeholder="Ej. Dieta blanda por 3 días, control si no mejora…"
               onChange={e => setForm(f => ({ ...f, indicaciones: e.target.value }))} />

@@ -2,14 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Avatar, Badge, Button, Drawer, Dropdown, Grid, Layout, Menu, Tooltip, Typography } from 'antd'
 import type { MenuProps } from 'antd'
-import {
-  HomeOutlined, CustomerServiceOutlined, ProfileOutlined, TeamOutlined, CalendarOutlined,
-  MedicineBoxOutlined, InboxOutlined, ToolOutlined, ShoppingCartOutlined, WalletOutlined,
-  ExperimentOutlined, PieChartOutlined, ClockCircleOutlined, HistoryOutlined,
-  UserSwitchOutlined, BugOutlined, BellOutlined, DollarOutlined, BarChartOutlined, LogoutOutlined, MenuOutlined, DownOutlined,
-} from '@ant-design/icons'
+import { LogoutOutlined, MenuOutlined, DownOutlined } from '@ant-design/icons'
+import { SECCION_CLINICA, SECCION_ADMIN, visibles } from '@src/core/navegacion'
+import type { ItemMenu } from '@src/core/navegacion'
 import { MEDIDAS } from '@src/core/medidas'
-import { api, getNombre, getRol, cerrarSesion, esVeterinario, esAdmin } from '../services/api'
+import { api, getNombre, getRol, cerrarSesion, esAdmin } from '../services/api'
 import GlobalSearch from './GlobalSearch'
 import { useClinica } from '../services/clinica'
 import { useRefrescoAuto } from '../hooks/useRefrescoAuto'
@@ -24,50 +21,8 @@ const Huella = ({ size = 22 }: { size?: number }) => (
   </svg>
 )
 
-interface Item {
-  label: string
-  to: string
-  icon: React.ReactNode
-  /** solo veterinario */
-  vet?: boolean
-  /** solo recepcionista (administradora) */
-  admin?: boolean
-}
-
-const SECCION_CLINICA: Item[] = [
-  { label: 'Inicio',       to: '/',             icon: <HomeOutlined />,            admin: true },
-  { label: 'Recepción',    to: '/recepcion',    icon: <CustomerServiceOutlined />, admin: true },
-  { label: 'Mi panel',     to: '/mi-panel',     icon: <ProfileOutlined />,         vet: true },
-  { label: 'Clientes',     to: '/clientes',     icon: <TeamOutlined /> },
-  { label: 'Turnos',       to: '/turnos',       icon: <CalendarOutlined /> },
-  // La ve el doctor (qué está medicado) y también recepción (a quién llamar).
-  { label: 'Tratamientos', to: '/tratamientos', icon: <MedicineBoxOutlined /> },
-]
-
-const SECCION_ADMIN: Item[] = [
-  { label: 'Inventario', to: '/inventario', icon: <InboxOutlined />,        admin: true },
-  { label: 'Productos',  to: '/productos',  icon: <ToolOutlined />,         admin: true },
-  { label: 'Ventas',     to: '/ventas',     icon: <ShoppingCartOutlined />, admin: true },
-  { label: 'Caja',       to: '/caja',       icon: <WalletOutlined />,       admin: true },
-  { label: 'Recordatorios', to: '/recordatorios', icon: <BellOutlined />,    admin: true },
-  { label: 'Vacunación', to: '/vacunacion', icon: <ExperimentOutlined />,   admin: true },
-  { label: 'Reportes',   to: '/reportes',   icon: <PieChartOutlined />,     admin: true },
-  { label: 'Asistencia', to: '/asistencia', icon: <ClockCircleOutlined />,  admin: true },
-  { label: 'Actividad',  to: '/actividad',  icon: <HistoryOutlined />,      admin: true },
-  { label: 'Usuarios',   to: '/usuarios',   icon: <UserSwitchOutlined />,   admin: true },
-  { label: 'Gasto de IA', to: '/gasto-ia',  icon: <DollarOutlined />,       admin: true },
-  { label: 'Errores',    to: '/errores',    icon: <BugOutlined />,          admin: true },
-  // Medición de la tesis: solo aparece al encender VITE_MODULOS_TESIS (y MODULOS_TESIS en el servidor)
-  ...(import.meta.env.VITE_MODULOS_TESIS === 'true'
-    ? [{ label: 'Mediciones', to: '/mediciones', icon: <BarChartOutlined />, admin: true } as Item]
-    : []),
-]
-
-const visibles = (items: Item[]) =>
-  items.filter(i => (!i.vet || esVeterinario()) && (!i.admin || esAdmin()))
-
 /** Qué ítem del menú corresponde a la ruta actual (el más específico gana). */
-function claveActiva(pathname: string, items: Item[]): string[] {
+function claveActiva(pathname: string, items: ItemMenu[]): string[] {
   const coincide = items
     .filter(i => i.to === '/' ? pathname === '/' : pathname === i.to || pathname.startsWith(`${i.to}/`))
     .sort((a, b) => b.to.length - a.to.length)
@@ -100,7 +55,7 @@ function Contenido({ onNavegar, conUsuario = true }: { onNavegar: () => void; co
   const admin_ = visibles(SECCION_ADMIN)
 
   const items: MenuProps['items'] = useMemo(() => {
-    const aItem = (i: Item) => ({
+    const aItem = (i: ItemMenu) => ({
       key: i.to,
       icon: i.icon,
       label: i.to === '/errores' && erroresPendientes > 0

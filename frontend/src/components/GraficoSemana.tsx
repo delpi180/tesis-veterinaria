@@ -1,4 +1,4 @@
-import { Column } from '@ant-design/plots'
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { BRAND } from '@src/core/color'
 
 export interface DiaConsultas {
@@ -9,32 +9,22 @@ export interface DiaConsultas {
 }
 
 /**
- * Consultas por día de la semana. Vive en su propio archivo a propósito:
- * `@ant-design/plots` (G2) pesa más de 800 KB y el resto de Inicio no lo
- * necesita. Inicio lo carga con `lazy`, así que las cifras y los turnos se
- * ven al instante y el gráfico llega después, en vez de retrasar toda la
- * pantalla por un dibujo.
+ * Consultas por día de la semana. Usa recharts, la misma librería que el resto de
+ * los gráficos: con `@ant-design/plots` la portada descargaba más de 800 KB extra
+ * para dibujar siete barras. Sigue en su archivo para cargarse aparte.
  */
 export default function GraficoSemana({ datos }: { datos: DiaConsultas[] }) {
   return (
-    <Column
-      data={datos}
-      xField="dia"
-      yField="consultas"
-      height={220}
-      legend={false}
-      style={{
-        fill: (d: DiaConsultas) => (d.hoy ? BRAND.accent : '#b3d6c9'),
-        maxWidth: 36,
-        radiusTopLeft: 6,
-        radiusTopRight: 6,
-      }}
-      // Las consultas son enteras: sin etiquetas de 0,5 ni 1,5 en el eje.
-      axis={{
-        x: { title: false },
-        y: { title: false, tickCount: 4, labelFormatter: (v: number) => (Number.isInteger(v) ? String(v) : '') },
-      }}
-      tooltip={{ items: [{ channel: 'y', name: 'Consultas' }] }}
-    />
+    <ResponsiveContainer width="100%" height={220}>
+      <BarChart data={datos} margin={{ top: 12, right: 0, left: -28, bottom: 0 }}>
+        <CartesianGrid vertical={false} stroke={BRAND.border} />
+        <XAxis dataKey="dia" tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: BRAND.textSecondary }} />
+        <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: BRAND.textSecondary }} />
+        <Tooltip cursor={{ fill: BRAND.panel }} formatter={v => [v as number, 'Consultas']} />
+        <Bar dataKey="consultas" radius={[6, 6, 0, 0]} maxBarSize={36}>
+          {datos.map(d => <Cell key={d.dia} fill={d.hoy ? BRAND.accent : '#b3d6c9'} />)}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
   )
 }

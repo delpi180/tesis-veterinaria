@@ -28,7 +28,7 @@ const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un
 
 function fmtFechaHora(iso?: string | null) {
   if (!iso) return '—'
-  return new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
 // "hace X" relativo
@@ -137,7 +137,7 @@ export default function Actividad() {
             Bitácora de actividad
           </Title>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            Quién hizo qué y cuándo{ultima && ` · actualizado ${ultima.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`}
+            Quién hizo qué y cuándo{ultima && ` · actualizado ${ultima.toLocaleTimeString('es-PE', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`}
           </Text>
         </Col>
         <Col>

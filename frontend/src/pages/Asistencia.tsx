@@ -43,7 +43,7 @@ const hoyStr = () => aFechaLocal(new Date())
 const haceUnaSemanaStr = () => { const d = new Date(); d.setDate(d.getDate() - 7); return aFechaLocal(d) }
 
 const fmtHora = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '—'
+  iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'
 
 /** ISO → valor para <input type="datetime-local"> en hora local. */
 const aInputLocal = (iso?: string | null) => {

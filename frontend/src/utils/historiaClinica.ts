@@ -252,7 +252,7 @@ export const fechaPeru = (v: string | number | Date) =>
 export const fechaHoraPeru = (v: string | number | Date) =>
   new Date(v).toLocaleString('es-PE', {
     day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', timeZone: ZONA_PERU,
+    hourCycle: 'h23', hour: '2-digit', minute: '2-digit', timeZone: ZONA_PERU,
   })
 
 /** Un instante (UTC) como «dd/mm/aaaa» en hora de Perú. */

@@ -20,7 +20,7 @@ const { Title, Text } = Typography
 
 const fmtMoneda = (n: number | string | null | undefined) =>
   `S/ ${Number(n ?? 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'Ocurrió un error.')
 
 // Fecha local (YYYY-MM-DD): evita el desfase de toISOString(), que usa UTC
