@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, mejoras-sistema ]
   pull_request:
 
 jobs:
@@ -28,6 +28,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://vet:vet@localhost:5432/vet_test
       AUTH_SECRET: ci-secret-no-real
       AUTH_PASSWORD: ci-password
+      DEEPGRAM_API_KEY: ci-no-real   # ninguna prueba llama al servicio de verdad
 
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +45,11 @@ jobs:
       - name: Aplicar migraciones
         working-directory: backend
         run: python -m alembic upgrade head
+
+      # Varias pruebas necesitan veterinarios, mascotas y productos ya cargados
+      - name: Cargar la clínica ficticia
+        working-directory: backend
+        run: python scripts/sembrar_demo.py --url "$DATABASE_URL"
 
       - name: Ejecutar tests
         working-directory: backend
