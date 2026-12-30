@@ -673,6 +673,25 @@ _RESPALDO_CLINICO = {
 }
 
 
+# "Control en una semana" es la PRÓXIMA cita, no el motivo de esta visita: sin
+# esto, una consulta por vómitos que termina así salía como tipo "control".
+_CONTROL_FUTURO = re.compile(
+    r"\b(?:proximo|nuevo|siguiente|volver|regresar|citar|programar|agendar)\s+(?:(?:a|al|para|el|un|su)\s+){0,2}control\w*"
+    r"|\bcontrol\w*[^.;\n]{0,40}?\b(?:en|dentro\s+de)\s+\w+\s+(?:dias?|semanas?|mes(?:es)?)\b"
+    r"|\bcontrol\w*\s+(?:para\s+)?(?:el\s+)?(?:proxim\w+|manana|lunes|martes|miercoles|jueves|viernes|sabado)\b"
+)
+_VIENE_A_CONTROL = re.compile(
+    r"\b(?:viene|vino|acude|regresa|regreso|vuelve|trae\w*|consulta|visita|motivo)[\s,:]+"
+    r"(?:(?:a|al|de|por|para|es|su|un|el|la)\s+){0,3}control"
+)
+
+
+def _control_es_solo_la_proxima_cita(t: str) -> bool:
+    if "control" not in t or _VIENE_A_CONTROL.search(t):
+        return False
+    return "control" not in _CONTROL_FUTURO.sub(" ", t)
+
+
 def _quitar_sin_respaldo(datos: dict, texto: str) -> list[str]:
     """Vacía los campos clínicos que el dictado no menciona. Devuelve cuáles."""
     t = _quitar_tildes(texto)
@@ -681,6 +700,9 @@ def _quitar_sin_respaldo(datos: dict, texto: str) -> list[str]:
         if datos.get(campo) not in (None, "") and not re.search(patron, t):
             datos[campo] = None
             quitados.append(campo)
+    if datos.get("tipo_consulta") == "control" and _control_es_solo_la_proxima_cita(t):
+        datos["tipo_consulta"] = None
+        quitados.append("tipo_consulta")
     return quitados
 
 

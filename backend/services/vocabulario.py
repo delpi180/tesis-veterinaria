@@ -38,12 +38,11 @@ KEYTERMS_BASE = [
 ]
 
 # LÍMITE REAL de Deepgram (nova-3): ~500 tokens de keyterms por pedido, no un
-# número de términos. Se midió con llamadas reales: 90 términos técnicos en
-# español (996 caracteres) pasan; 100 (1168 caracteres) devuelven "Keyterm limit
-# exceeded", y el reintento sin keyterms deja el dictado SIN refuerzo en
-# silencio. Por eso se presupuesta por caracteres, con margen, y no por cantidad.
+# número de términos. Medido con llamadas reales el 30/12/2026: 56 términos (606
+# caracteres) pasan; 62 (662 caracteres) devuelven "Keyterm limit exceeded", y
+# hay que repetir el pedido con la mitad de la lista. Por eso se presupuesta por caracteres, con margen, y no por cantidad.
 # La documentación oficial recomienda además 20 a 50 términos clave.
-MAX_CARACTERES_KEYTERMS = 850
+MAX_CARACTERES_KEYTERMS = 600
 MAX_KEYTERMS = 120   # tope duro de cantidad; en la práctica manda el presupuesto
 
 # Reparto del presupuesto: lo propio de la clínica (marcas que ningún

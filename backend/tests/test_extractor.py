@@ -6,6 +6,8 @@ import json
 from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock
 
+import pytest
+
 from services import historia_extractor as H
 
 
@@ -310,3 +312,29 @@ def test_el_estado_no_se_repite_en_el_hallazgo():
     datos = {"tipo_consulta": "urgencia"}
     _quitar_sin_respaldo(datos, "Paciente con vómitos desde ayer")
     assert datos["tipo_consulta"] is None
+
+
+# ── "Control en una semana" no es el tipo de esta consulta ───────────────────
+
+@pytest.mark.parametrize("texto", [
+    "Rocco viene por vómitos desde ayer. Diagnóstico gastritis. Control en una semana.",
+    "Tos seca. Próximo control el lunes.",
+    "Otitis. Volver a control en 15 días",
+    "Cojera leve, control dentro de dos semanas",
+])
+def test_el_proximo_control_no_cambia_el_tipo_de_consulta(texto):
+    datos = {"tipo_consulta": "control"}
+    assert "tipo_consulta" in H._quitar_sin_respaldo(datos, texto)
+    assert datos["tipo_consulta"] is None
+
+
+@pytest.mark.parametrize("texto", [
+    "Viene a control. Todo bien. Control en una semana.",
+    "Consulta de control por otitis, mejoró",
+    "Control postoperatorio, herida limpia. Próximo control en 7 días.",
+    "Acude para su control en 2 semanas de tratamiento",
+])
+def test_si_vino_a_control_se_conserva(texto):
+    datos = {"tipo_consulta": "control"}
+    H._quitar_sin_respaldo(datos, texto)
+    assert datos["tipo_consulta"] == "control"

@@ -142,7 +142,8 @@
           "PYTHONIOENCODING": "utf-8",
           "AUTH_SECRET": "prueba-local-secreto",
           "DEEPGRAM_API_KEY": "x",
-          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1"
+          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1",
+          "OPENAI_API_KEY": ""
         }
       },
       "problemMatcher": [],
@@ -175,7 +176,8 @@
           "PYTHONIOENCODING": "utf-8",
           "AUTH_SECRET": "prueba-local-secreto",
           "DEEPGRAM_API_KEY": "x",
-          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1"
+          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1",
+          "OPENAI_API_KEY": ""
         }
       },
       "problemMatcher": [],
@@ -333,7 +335,8 @@
           "PYTHONIOENCODING": "utf-8",
           "AUTH_SECRET": "prueba-local-secreto",
           "DEEPGRAM_API_KEY": "x",
-          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1"
+          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1",
+          "OPENAI_API_KEY": ""
         }
       },
       "problemMatcher": [],
@@ -395,7 +398,8 @@
           "PYTHONIOENCODING": "utf-8",
           "AUTH_SECRET": "prueba-local-secreto",
           "DEEPGRAM_API_KEY": "x",
-          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1"
+          "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1",
+          "OPENAI_API_KEY": ""
         }
       },
       "problemMatcher": [],

@@ -2,7 +2,7 @@
 
 Deepgram (nova-3) rechaza el pedido si los keyterms pasan de ~500 tokens, y el
 reintento sin keyterms deja el dictado sin refuerzo en silencio. Medido con
-llamadas reales: 90 términos técnicos (996 caracteres) pasan, 100 (1168) no.
+llamadas reales: 56 términos (606 caracteres) pasan, 62 (662) no.
 Por eso el vocabulario se presupuesta por caracteres.
 
     cd backend
@@ -29,8 +29,8 @@ def test_el_vocabulario_cabe_en_el_limite_de_deepgram():
         vocabulario.invalidar_cache()
     gastado = sum(len(t) + 1 for t in terminos)
     assert gastado <= vocabulario.MAX_CARACTERES_KEYTERMS
-    # margen real bajo el punto medido donde Deepgram falla (≈1000 caracteres)
-    assert vocabulario.MAX_CARACTERES_KEYTERMS <= 900
+    # Deepgram falla desde unos 660 caracteres (medido el 30/12/2026)
+    assert vocabulario.MAX_CARACTERES_KEYTERMS <= 650
 
 
 def test_incluye_terminologia_de_todas_las_categorias():
