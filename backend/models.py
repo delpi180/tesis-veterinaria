@@ -1,6 +1,6 @@
 from datetime import datetime, timezone, timedelta
 from sqlalchemy import event
-from sqlalchemy import Column, Boolean, Date, Float, Integer, LargeBinary, Numeric, String, Table, Text, DateTime, ForeignKey, UniqueConstraint, text
+from sqlalchemy import Column, Boolean, Date, Float, Index, Integer, LargeBinary, Numeric, String, Table, Text, DateTime, ForeignKey, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session, relationship, with_loader_criteria
 from database import Base
@@ -294,6 +294,8 @@ class Receta(Base):
     separada de la historia clínica para poder imprimirse/entregarse sola.
     """
     __tablename__ = "recetas"
+    # Una consulta tiene como mucho una receta
+    __table_args__ = (Index("uq_recetas_historia_id", "historia_id", unique=True),)
 
     id           = Column(Integer, primary_key=True)
     paciente_id  = Column(Integer, ForeignKey("pacientes.id"), nullable=False)
@@ -312,7 +314,7 @@ class Receta(Base):
     actualizado_en  = Column(DateTime(timezone=True))
 
     # Consulta de la que salió. Vacío en las recetas hechas aparte.
-    historia_id = Column(Integer, ForeignKey("historias_clinicas.id", ondelete="SET NULL"), unique=True, index=True)
+    historia_id = Column(Integer, ForeignKey("historias_clinicas.id", ondelete="SET NULL"))
 
     paciente    = relationship("Paciente", back_populates="recetas")
     veterinario = relationship("Usuario")

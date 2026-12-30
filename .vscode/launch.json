@@ -1,0 +1,55 @@
+// F5. Antes de «Servidor con puntos de parada», detener la tarea «Servidor (API)»: usan el mismo puerto.
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Servidor con puntos de parada",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "main:app",
+        "--port",
+        "8010"
+      ],
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/venv/Scripts/python.exe",
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "AUTH_SECRET": "demo-local-secreto-2026",
+        "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_demo"
+      },
+      "preLaunchTask": "Base de datos local",
+      "justMyCode": true
+    },
+    {
+      "name": "Prueba abierta con puntos de parada",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": [
+        "-q",
+        "-m",
+        "not prod",
+        "${file}"
+      ],
+      "cwd": "${workspaceFolder}/backend",
+      "python": "${workspaceFolder}/backend/venv/Scripts/python.exe",
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "AUTH_SECRET": "prueba-local-secreto",
+        "DEEPGRAM_API_KEY": "x",
+        "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_test1"
+      },
+      "preLaunchTask": "Base de datos local",
+      "justMyCode": true
+    },
+    {
+      "name": "Pantallas en Chrome con puntos de parada",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:5180",
+      "webRoot": "${workspaceFolder}/frontend"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+// La terminal y las pruebas apuntan siempre a la base local, aunque exista backend/.env.
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/backend/venv/Scripts/python.exe",
+  "python.envFile": "${workspaceFolder}/.vscode/pruebas.env",
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.cwd": "${workspaceFolder}/backend",
+  "python.testing.pytestArgs": [
+    "-m",
+    "not prod",
+    "tests"
+  ],
+  "python.testing.autoTestDiscoverOnSaveEnabled": false,
+  "python.analysis.extraPaths": [
+    "./backend"
+  ],
+  "python.analysis.diagnosticMode": "openFilesOnly",
+  "python.analysis.typeCheckingMode": "off",
+  "js/ts.tsdk.path": "frontend/node_modules/typescript/lib",
+  "typescript.tsdk": "frontend/node_modules/typescript/lib",
+  "eslint.workingDirectories": [
+    "frontend"
+  ],
+  "terminal.integrated.env.windows": {
+    "PYTHONIOENCODING": "utf-8",
+    "AUTH_SECRET": "demo-local-secreto-2026",
+    "DATABASE_URL": "postgresql+psycopg://postgres@127.0.0.1:54330/vet_demo",
+    "PATH": "${workspaceFolder}\\backend\\venv\\Scripts;${env:PATH}"
+  },
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/node_modules": true,
+    "backend/venv": true
+  },
+  "search.exclude": {
+    "**/dist": true,
+    "**/package-lock.json": true,
+    "demos": true
+  },
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/venv/**": true,
+    "**/dist/**": true
+  },
+  "editor.formatOnSave": false,
+  "editor.stickyScroll.enabled": true,
+  "editor.minimap.enabled": false,
+  "explorer.compactFolders": false,
+  "workbench.editor.enablePreview": true,
+  "git.autofetch": false
+}

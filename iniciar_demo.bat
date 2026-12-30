@@ -8,18 +8,14 @@ rem   DEEPGRAM_API_KEY=...
 rem   OPENAI_API_KEY=...
 rem Sin ellas todo funciona igual, salvo el dictado por microfono.
 
-set "PGBIN=%USERPROFILE%\pg16\pgsql\bin"
-set "PGDATOS=%USERPROFILE%\pg-vetia"
 set "DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:54330/vet_demo"
 set "AUTH_SECRET=demo-local-secreto-2026"
 set "VITE_PROXY_API=http://127.0.0.1:8010"
 set "PYTHONIOENCODING=utf-8"
 
 echo [1/4] Base de datos local...
-"%PGBIN%\pg_isready.exe" -h 127.0.0.1 -p 54330 >nul 2>&1
-if errorlevel 1 "%PGBIN%\pg_ctl.exe" -D "%PGDATOS%" -o "-p 54330 -h 127.0.0.1" -l "%PGDATOS%\servidor.log" -w start
-"%PGBIN%\pg_isready.exe" -h 127.0.0.1 -p 54330 >nul 2>&1
-if errorlevel 1 (echo ERROR: la base local no arranco. Ver %PGDATOS%\servidor.log & pause & exit /b 1)
+powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\base-local.ps1
+if errorlevel 1 (pause & exit /b 1)
 
 echo.
 echo Las fechas de los datos parten del dia en que se crean.

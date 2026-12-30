@@ -1,5 +1,7 @@
 # Veterinaria Los Pinos — Documentación del Proyecto
 
+> Para ubicarse en el código actual, empezar por [`docs/ARQUITECTURA.md`](./docs/ARQUITECTURA.md): sus tablas de carpetas, pantallas y permisos son las vigentes.
+
 > Sistema de gestión clínica veterinaria con asistencia de IA para el llenado de historias clínicas.
 > Doble propósito: **producto comercial** para una clínica + **proyecto de tesis** (medición de IA aplicada a documentación clínica).
 

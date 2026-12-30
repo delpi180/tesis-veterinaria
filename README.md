@@ -62,37 +62,10 @@ backend (y devolver la ruta `/mediciones` en `frontend/src/App.jsx`).
 
 ## 📂 Estructura del Proyecto
 
-```text
-tesis-veterinaria/
-├── backend/                  # API REST (FastAPI)
-│   ├── main.py               # Punto de entrada de la aplicación
-│   ├── models.py             # Definición de tablas (SQLAlchemy)
-│   ├── schemas.py            # Esquemas de validación (Pydantic)
-│   ├── database.py           # Conexión a la BD
-│   ├── alembic/              # Migraciones de base de datos
-│   ├── routers/              # Controladores (clientes, pacientes, citas, etc.)
-│   ├── services/             # Lógica de negocio e integraciones
-│   │   ├── transcription.py  # Integración Deepgram Nova-3
-│   │   ├── historia_extractor.py # Integración OpenAI GPT-4o-mini
-│   │   └── soap_processor.py # Procesador léxico comparativo
-│   └── tests/                # Pruebas unitarias
-│
-├── frontend/                 # Interfaz de Usuario (React + Vite)
-│   ├── index.html
-│   ├── package.json
-│   ├── vite.config.js        # Configuración de Vite (Proxy hacia el backend)
-│   └── src/
-│       ├── App.jsx           # Enrutador principal
-│       ├── components/       # Componentes reutilizables de UI
-│       ├── pages/            # Vistas principales de los módulos
-│       ├── hooks/            # Custom Hooks de React
-│       ├── services/         # Llamadas a la API (Fetch/Axios)
-│       └── utils/            # Funciones auxiliares
-│
-└── backend/
-    ├── Procfile              # Comando de arranque en Railway
-    └── railway.json          # Healthcheck + auto-restart en Railway
-```
+`backend/` es el servidor (FastAPI) y `frontend/` las pantallas (React). Qué hace cada carpeta, cada pantalla y dónde
+tocar para cada cambio: [`docs/ARQUITECTURA.md`](./docs/ARQUITECTURA.md).
+
+Con VS Code, **Ctrl+Shift+B** levanta todo contra la base local de la demo.
 
 ---
 
