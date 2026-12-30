@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, Card, Divider, Flex, Tag, Typography, theme } from 'antd'
+import { Button, Card, Divider, Flex, Grid, Tag, Typography, theme } from 'antd'
 import { PaperClipOutlined } from '@ant-design/icons'
 import {
   SISTEMAS_VER as SISTEMAS_EOP, SISTEMA_LABELS, textoCondicion, textoHidratacion, fechaHoraPeru, fechaISOCorta, fechaNumericaPeru, fechaPeru, getLabel,
@@ -39,6 +39,7 @@ interface Props {
 
 /** Una consulta ya guardada, de solo lectura, con sus botones de editar y anular. */
 export default function TarjetaConsulta({ h, onEdit, onAnular }: Props) {
+  const tam = Grid.useBreakpoint().md ? 'middle' : 'large'
   const { token } = theme.useToken()
   const fecha = fechaHoraPeru(h.fecha || h.creado_en as string)
   // Una consulta digitalizada después (o con la fecha corregida) deja ver
@@ -84,10 +85,10 @@ export default function TarjetaConsulta({ h, onEdit, onAnular }: Props) {
               <PaperClipOutlined /> {h.documentos_count}
             </Tag>
           )}
-          {/* Tamaño normal y separados: con el dedo, "Editar" y "Anular" pegados se confunden */}
+          {/* Separados, y grandes en el celular: con el dedo, "Editar" y "Anular" pegados se confunden */}
           <Flex gap={16} wrap>
-            <Button size="large" onClick={() => onEdit(h)}>Editar</Button>
-            {onAnular && <Button size="large" danger onClick={() => onAnular(h)}>Anular</Button>}
+            <Button size={tam} onClick={() => onEdit(h)}>Editar</Button>
+            {onAnular && <Button size={tam} danger onClick={() => onAnular(h)}>Anular</Button>}
           </Flex>
         </Flex>
       }

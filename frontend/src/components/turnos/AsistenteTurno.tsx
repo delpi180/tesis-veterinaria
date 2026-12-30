@@ -4,6 +4,7 @@
  * notas, horarios libres y avisos de choque). El padre lo monta al abrir, así
  * que parte siempre de cero sin efectos de reinicio.
  */
+import CampoFecha from '../CampoFecha'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Flex, Divider, Input, Modal, Select, Tag, Typography } from 'antd'
 import { CheckCircleFilled, CheckOutlined, SearchOutlined } from '@ant-design/icons'
@@ -234,7 +235,7 @@ export default function AsistenteTurno({ editCita, paciente, fechaInicial, horaI
         <Flex gap={12} wrap>
           <Flex vertical gap={6} style={{ flex: '1 1 160px' }}>
             <label htmlFor="turno-fecha"><Typography.Text strong>Fecha *</Typography.Text></label>
-            <Input id="turno-fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+            <CampoFecha id="turno-fecha" value={fecha} allowClear={false} onChange={setFecha} />
           </Flex>
           <Flex vertical gap={6} style={{ flex: '1 1 120px' }}>
             <label htmlFor="turno-hora"><Typography.Text strong>Hora inicio *</Typography.Text></label>

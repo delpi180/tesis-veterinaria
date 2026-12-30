@@ -7,6 +7,7 @@ import { createContext, useContext, useId } from 'react'
 import type { CSSProperties, ChangeEvent, ReactNode } from 'react'
 import { Flex, Input, Select, Typography, theme } from 'antd'
 import { CheckOutlined, WarningOutlined } from '@ant-design/icons'
+import CampoFecha from '../CampoFecha'
 import type { OpcionCatalogo } from '@src/utils/historiaClinica'
 
 export type Resaltado = 'alerta' | 'ok' | 'inferido' | undefined
@@ -137,9 +138,8 @@ export function EntradaFecha({ value, onChange, tipo = 'datetime-local', max, ar
   ariaLabel?: string
 }) {
   return (
-    <Input size="large"
-      type={tipo} value={value} max={max} {...useAccesible(ariaLabel)}
-      onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
+    <CampoFecha size="large" conHora={tipo === 'datetime-local'}
+      value={value} max={max} {...useAccesible(ariaLabel)} onChange={onChange}
     />
   )
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Alert, Badge, Button, Col, Empty, Row, Skeleton, Space, Tag, Typography } from 'antd'
+import { Alert, Badge, Button, Col, Empty, Flex, Row, Skeleton, Space, Tag, Typography } from 'antd'
 import {
   CalendarOutlined, ClockCircleOutlined, FileTextOutlined, IdcardOutlined, LoginOutlined,
   LogoutOutlined, MedicineBoxOutlined, ReloadOutlined, TeamOutlined, ExperimentOutlined, HeartOutlined,
@@ -59,9 +59,19 @@ const DIAS: [string, string][] = [
 ]
 
 const fmtFechaHora = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }) : '—'
+  iso ? new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).replace('-', ' ').replace('.', '') : '—'
 const fmtFecha = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
+/** «Hoy», «Mañana» o «31 dic»: en una lista de próximos turnos el año sobra. */
+const diaCorto = (iso: string) => {
+  const dia = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
+  if (dia(new Date(iso)) === dia(new Date())) return 'Hoy'
+  if (dia(new Date(iso)) === dia(new Date(Date.now() + 86_400_000))) return 'Mañana'
+  return new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', timeZone: 'America/Lima' }).replace('-', ' ').replace('.', '')
+}
+/** Turnos a la vista; el resto está en la agenda. */
+const MAX_TURNOS = 6
+
 const fmtHora = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'
 
@@ -150,6 +160,7 @@ export default function MiPanel() {
           <Panel titulo="Mi asistencia de hoy" icono={<ClockCircleOutlined />}>
             <Row gutter={[16, 16]} style={{ padding: 20, borderTop: `1px solid ${BRAND.border}` }}>
               <Col xs={24} md={12}>
+                <Flex align="center" gap="12px 32px" wrap>
                 <Space align="center" size={14}>
                   <Badge status={enTurno ? 'processing' : 'default'} color={enTurno ? ESTADO.ok : undefined} />
                   <div>
@@ -164,11 +175,12 @@ export default function MiPanel() {
                   </div>
                 </Space>
                 {a.marcado && (
-                  <Space size={16} wrap style={{ marginTop: 12 }}>
+                  <Space size={16} wrap>
                     <Text><LoginOutlined style={{ color: ESTADO.ok }} /> Ingreso: <Text strong>{fmtHora(a.hora_ingreso)}</Text></Text>
                     {a.hora_salida && <Text><LogoutOutlined style={{ color: ESTADO.peligro }} /> Salida: <Text strong>{fmtHora(a.hora_salida)}</Text></Text>}
                   </Space>
                 )}
+                </Flex>
               </Col>
               <Col xs={24} md={12}>
                 <Space orientation="vertical" size={10} style={{ width: '100%' }}>
@@ -198,14 +210,14 @@ export default function MiPanel() {
           </Panel>
 
           <Row gutter={[16, 16]}>
-            <Col xs={24} lg={12}>
+            <Col xs={24} lg={data.seguimiento.length > 0 ? 12 : 24}>
               <Panel titulo="Mis próximos turnos" icono={<CalendarOutlined />} accion={<Tag>{data.mis_turnos.length}</Tag>}>
                 {data.mis_turnos.length === 0 ? <Vacio texto="No tienes turnos asignados próximamente." />
-                  : data.mis_turnos.map(t => (
+                  : data.mis_turnos.slice(0, MAX_TURNOS).map(t => (
                     <Fila key={t.id} onClick={() => irACliente(t.cliente_id)}>
                       <div style={{ width: 64, flexShrink: 0, textAlign: 'center' }}>
                         <Text strong style={{ color: BRAND.primary, display: 'block' }}>{fmtHora(t.fecha_hora)}</Text>
-                        <Text type="secondary" style={{ fontSize: 12 }}>{fmtFecha(t.fecha_hora)}</Text>
+                        <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{diaCorto(t.fecha_hora)}</Text>
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <Text strong ellipsis style={{ display: 'block' }}>{t.motivo || '(sin motivo)'}</Text>
@@ -221,13 +233,16 @@ export default function MiPanel() {
                       )}
                     </Fila>
                   ))}
+                {data.mis_turnos.length > MAX_TURNOS && (
+                  <Button type="link" block onClick={() => navigate('/turnos')}>Ver los {data.mis_turnos.length} en Turnos</Button>
+                )}
               </Panel>
             </Col>
 
-            <Col xs={24} lg={12}>
+            {/* Sin controles no se muestra: vacío ocupaba media pantalla */}
+            {data.seguimiento.length > 0 && <Col xs={24} lg={12}>
               <Panel titulo="Controles y vacunas próximas" icono={<ExperimentOutlined />} accion={<Tag>{data.seguimiento.length}</Tag>}>
-                {data.seguimiento.length === 0 ? <Vacio texto="Sin controles próximos de tus pacientes." />
-                  : data.seguimiento.map(s => (
+                {data.seguimiento.map(s => (
                     <Fila key={s.paciente_id} onClick={() => irACliente(s.cliente_id)}>
                       <HeartOutlined style={{ color: BRAND.accent, fontSize: 18 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -238,7 +253,7 @@ export default function MiPanel() {
                     </Fila>
                   ))}
               </Panel>
-            </Col>
+            </Col>}
           </Row>
 
           <Panel titulo="Mis historias registradas" icono={<FileTextOutlined />} accion={<Tag>{data.resumen_historias.total}</Tag>}>

@@ -1,5 +1,6 @@
+import CampoFecha from '../components/CampoFecha'
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Badge, Button, Col, Empty, Flex, Input, Modal, Row, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Badge, Button, Col, Empty, Flex, Modal, Row, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
   BarChartOutlined, ClockCircleOutlined, DeleteOutlined, EditOutlined, HistoryOutlined,
@@ -309,10 +310,10 @@ export default function Asistencia() {
               onChange={(v: string) => setFiltros(f => ({ ...f, usuarioId: v }))}
               options={[{ value: '', label: 'Todos los doctores' }, ...doctores.map(d => ({ value: String(d.id), label: d.nombre }))]}
             />
-            <Input type="date" aria-label="Desde" style={{ width: 160 }} value={filtros.desde}
-              onChange={e => setFiltros(f => ({ ...f, desde: e.target.value }))} />
-            <Input type="date" aria-label="Hasta" style={{ width: 160 }} value={filtros.hasta}
-              onChange={e => setFiltros(f => ({ ...f, hasta: e.target.value }))} />
+            <CampoFecha aria-label="Desde" style={{ width: 160 }} value={filtros.desde}
+              onChange={desde => setFiltros(f => ({ ...f, desde }))} />
+            <CampoFecha aria-label="Hasta" style={{ width: 160 }} value={filtros.hasta}
+              onChange={hasta => setFiltros(f => ({ ...f, hasta }))} />
             <Button type="primary" onClick={() => cargarReporte().catch(e => toast.error(mensajeDe(e)))}>Buscar</Button>
           </Flex>
           <Table<Marcacion> rowKey="id" size="middle" columns={columnasRegistros} dataSource={registros}
@@ -339,13 +340,13 @@ export default function Asistencia() {
           </Text>
           <Flex vertical gap={6}>
             <label htmlFor="asist-ingreso"><Text strong>Hora de ingreso *</Text></label>
-            <Input id="asist-ingreso" type="datetime-local" size="large" autoFocus value={formEdit.hora_ingreso}
-              onChange={e => setFormEdit(f => ({ ...f, hora_ingreso: e.target.value }))} />
+            <CampoFecha id="asist-ingreso" conHora size="large" autoFocus value={formEdit.hora_ingreso}
+              onChange={hora_ingreso => setFormEdit(f => ({ ...f, hora_ingreso }))} />
           </Flex>
           <Flex vertical gap={6}>
             <label htmlFor="asist-salida"><Text strong>Hora de salida</Text></label>
-            <Input id="asist-salida" type="datetime-local" size="large" value={formEdit.hora_salida}
-              onChange={e => setFormEdit(f => ({ ...f, hora_salida: e.target.value }))} />
+            <CampoFecha id="asist-salida" conHora size="large" value={formEdit.hora_salida}
+              onChange={hora_salida => setFormEdit(f => ({ ...f, hora_salida }))} />
             <Text type="secondary" style={{ fontSize: 13 }}>Déjala vacía si el doctor sigue en turno.</Text>
           </Flex>
           {errorEdit && <Alert type="error" showIcon title={errorEdit} />}

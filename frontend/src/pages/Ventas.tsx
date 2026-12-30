@@ -1,6 +1,7 @@
+import CampoFecha from '../components/CampoFecha'
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Button, Card, Col, Empty, Flex, Input, Progress, Row, Skeleton, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Card, Col, Empty, Flex, Progress, Row, Skeleton, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
   CloseOutlined, CreditCardOutlined, DownloadOutlined, FilePdfOutlined, FileTextOutlined, MedicineBoxOutlined, AudioOutlined, PlusOutlined,
@@ -299,11 +300,11 @@ export default function Ventas() {
         {pestana === 'ventas' && <Panel titulo="Historial de ventas" icono={<FileTextOutlined />} accion={<Tag>{ventas.length}</Tag>}>
           <Flex gap={8} wrap align="center" style={{ padding: '12px 20px' }}>
             <Text type="secondary">Del</Text>
-            <Input type="date" value={rango.desde} aria-label="Desde" style={{ width: 150 }}
-              onChange={e => cargarRango({ ...rango, desde: e.target.value })} />
+            <CampoFecha value={rango.desde} aria-label="Desde" style={{ width: 150 }}
+              onChange={desde => cargarRango({ ...rango, desde })} />
             <Text type="secondary">al</Text>
-            <Input type="date" value={rango.hasta} aria-label="Hasta" style={{ width: 150 }}
-              onChange={e => cargarRango({ ...rango, hasta: e.target.value })} />
+            <CampoFecha value={rango.hasta} aria-label="Hasta" style={{ width: 150 }}
+              onChange={hasta => cargarRango({ ...rango, hasta })} />
             {hayRango && <Button type="link" onClick={() => cargarRango({ desde: '', hasta: '' })}>Limpiar</Button>}
             <Space style={{ marginLeft: 'auto' }} wrap>
               <Button icon={<FilePdfOutlined />} disabled={ventas.length === 0} onClick={() => reporteVentasPDF(ventas, rango)}>Reporte PDF</Button>

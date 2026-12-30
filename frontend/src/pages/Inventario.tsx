@@ -1,3 +1,4 @@
+import { plural } from '@src/utils/plural'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Card, Col, Empty, Flex, Input, Row, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
@@ -106,7 +107,7 @@ export default function Inventario() {
         !p.activo ? 'Inactivo' : p.stock_bajo ? 'Bajo stock' : 'En stock',
       ]),
     )
-    toast.success(`${filtrados.length} producto(s) exportado(s).`)
+    toast.success(`${plural(filtrados.length, 'producto exportado', 'productos exportados')}.`)
   }
 
   // Pedido listo para mandar: agrupado por proveedor, para llamar a cada uno una sola vez
@@ -114,7 +115,7 @@ export default function Inventario() {
     const filas = [...reposicion].sort((a, b) => (a.proveedor ?? 'zzz').localeCompare(b.proveedor ?? 'zzz'))
     exportarCSV('Pedido sugerido', ['Proveedor', 'Código', 'Producto', 'Stock', 'Se vende por día', 'Alcanza (días)', 'Pedir'],
       filas.map(r => [r.proveedor ?? 'Sin proveedor', r.codigo ?? '', r.nombre, r.stock, r.consumo_diario, r.dias_restantes, r.sugerido]))
-    toast.success(`Pedido de ${filas.length} producto(s) exportado.`)
+    toast.success(`Pedido de ${plural(filas.length, 'producto')} exportado.`)
   }
 
   // Indicadores (datos reales)
@@ -221,8 +222,8 @@ export default function Inventario() {
           <Alert
             type={vencidos.length ? 'error' : 'warning'} showIcon icon={<CalendarOutlined />}
             title={vencidos.length > 0
-              ? `${vencidos.length} producto(s) vencido(s) — retíralos de la venta`
-              : `${caducando.length} producto(s) vencen en menos de 30 días`}
+              ? `${plural(vencidos.length, 'producto vencido', 'productos vencidos')}: hay que retirar de la venta`
+              : `${plural(caducando.length, 'producto vence', 'productos vencen')} en menos de 30 días`}
             description={
               <Flex wrap gap="4px 16px">
                 {caducando.slice(0, 8).map(p => (
@@ -239,7 +240,7 @@ export default function Inventario() {
         <Row gutter={[16, 16]}>
           {tarjetas.map((t, i) => (
             <Col key={t.titulo} xs={24} md={8}>
-              <Card className="tarjeta-viva animar" style={{ animationDelay: `${i * 70}ms` }}>
+              <Card className="tarjeta-viva animar" style={{ height: '100%', animationDelay: `${i * 70}ms` }}>
                 <Flex gap={14} align="center">
                   <div style={{ fontSize: 22, color: t.color, background: BRAND.panel, width: 44, height: 44, borderRadius: 10, display: 'grid', placeItems: 'center' }}>{t.icono}</div>
                   <div>

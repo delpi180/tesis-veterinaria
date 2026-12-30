@@ -1,3 +1,4 @@
+import CampoFecha from '../components/CampoFecha'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Card, Col, Empty, Flex, Input, Row, Skeleton, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
@@ -258,7 +259,7 @@ export default function Caja() {
         </Col>
         <Col>
           <Space wrap>
-            <Input type="date" value={fecha} max={hoy} aria-label="Fecha de la caja" onChange={e => cambiarFecha(e.target.value)} />
+            <CampoFecha value={fecha} max={hoy} allowClear={false} aria-label="Fecha de la caja" style={{ width: 140 }} onChange={cambiarFecha} />
             <Button type="primary" icon={<FilePdfOutlined />} disabled={!data || data.num_ventas === 0} onClick={exportarPDF}>
               Exportar PDF
             </Button>

@@ -3,6 +3,8 @@
  * y Peso) con las mismas columnas y los mismos campos que Volki
  * (docs/VOLKI_CAMPOS.md): tabla + «Nuevo» que abre el formulario.
  */
+import CampoFecha from './CampoFecha'
+import ElegirArchivo from './ElegirArchivo'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, AutoComplete, Button, Col, Empty, Flex, Input, InputNumber, Modal, Row, Skeleton, Table, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
@@ -289,7 +291,7 @@ export default function RegistrosPaciente({ pacienteId, tipo, deConsultas = [], 
         <Row gutter={[12, 12]}>
           <Col xs={24} sm={tipo === 'peso' ? 12 : 8}>
             <CampoModal etiqueta="Fecha *">
-              <Input type="date" value={form.fecha} max={hoyISOPeru()} onChange={e => cambiar({ fecha: e.target.value })} aria-label="Fecha" />
+              <CampoFecha value={form.fecha} max={hoyISOPeru()} allowClear={false} onChange={fecha => cambiar({ fecha })} aria-label="Fecha" />
             </CampoModal>
           </Col>
           {tipo === 'peso' ? (
@@ -346,7 +348,7 @@ export default function RegistrosPaciente({ pacienteId, tipo, deConsultas = [], 
           {cfg.conArchivo && (
             <Col span={24}>
               <CampoModal etiqueta="Archivos adjuntos">
-                <input type="file" aria-label="Adjuntar archivo" onChange={e => setArchivo(e.target.files?.[0] ?? null)} />
+                <ElegirArchivo archivo={archivo} onElegir={setArchivo} />
               </CampoModal>
             </Col>
           )}

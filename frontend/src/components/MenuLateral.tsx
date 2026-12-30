@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Avatar, Badge, Button, Drawer, Dropdown, Grid, Layout, Menu, Tooltip, Typography } from 'antd'
+import { Avatar, Badge, Button, ConfigProvider, Drawer, Dropdown, Grid, Layout, Menu, Tooltip, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import { LogoutOutlined, MenuOutlined, DownOutlined } from '@ant-design/icons'
 import { SECCION_CLINICA, SECCION_ADMIN, visibles } from '@src/core/navegacion'
@@ -95,6 +95,8 @@ function Contenido({ onNavegar, conUsuario = true }: { onNavegar: () => void; co
       </div>
 
       <div className="scroll-fino scroll-fino-oscuro" style={{ flex: 1, overflowY: 'auto', padding: '4px 8px' }}>
+        {/* Con el mouse bastan filas de 34 px: así entra todo el menú de recepción. En el celular siguen de 44 para el dedo. */}
+        <ConfigProvider theme={conUsuario ? undefined : { components: { Menu: { itemHeight: 34, itemMarginBlock: 2, groupTitleLineHeight: 1.2 } } }}>
         <Menu
           theme="dark"
           mode="inline"
@@ -103,6 +105,7 @@ function Contenido({ onNavegar, conUsuario = true }: { onNavegar: () => void; co
           onClick={({ key }) => { navigate(key); onNavegar() }}
           style={{ background: 'transparent', borderInlineEnd: 0 }}
         />
+        </ConfigProvider>
       </div>
 
       {conUsuario && (

@@ -1,3 +1,4 @@
+import { plural } from '@src/utils/plural'
 import { useEffect, useState } from 'react'
 import { Alert, Card, Col, Empty, Flex, InputNumber, Row, Skeleton, Switch, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
@@ -149,7 +150,7 @@ export default function GastoPanel() {
           : <Table rowKey="servicio" size="small" columns={columnas} dataSource={filasLatencia} pagination={false} scroll={{ x: 'max-content' }} />}
         {g.llamadas_fallidas_30d > 0 && (
           <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12, color: ESTADO.atencion }}>
-            {g.llamadas_fallidas_30d} llamada(s) fallaron en los últimos 30 días (no se cobran).
+            {plural(g.llamadas_fallidas_30d, 'llamada falló', 'llamadas fallaron')} en los últimos 30 días (no se cobra).
           </Text>
         )}
       </Seccion>

@@ -4,6 +4,7 @@
  * derecha, tabla en un bloque redondeado con flecha y ✕ al final de cada fila,
  * paginación abajo a la derecha y las exportaciones al pie. Ocupa todo el ancho.
  */
+import { plural } from '@src/utils/plural'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Divider, Dropdown, Flex, Grid, Input, Select, Table, Tabs, Tag, Typography } from 'antd'
@@ -282,7 +283,7 @@ export default function Clientes() {
             (c.etiquetas ?? []).map(e => e.nombre).join(', '), c.observaciones ?? '',
           ]),
         )
-        toast.success(`${todos.length} cliente(s) exportado(s).`)
+        toast.success(`${plural(todos.length, 'cliente exportado', 'clientes exportados')}.`)
       } else {
         const todos = await traerTodosLosPacientes()
         if (todos.length === 0) { toast.error('No hay pacientes para exportar.'); return }
@@ -294,7 +295,7 @@ export default function Clientes() {
             p.activo ? 'Activo' : 'Inactivo', p.responsable ?? '', p.proximo_turno ? fechaHora(p.proximo_turno) : '',
           ]),
         )
-        toast.success(`${todos.length} paciente(s) exportado(s).`)
+        toast.success(`${plural(todos.length, 'paciente exportado', 'pacientes exportados')}.`)
       }
     } catch (e) {
       toast.error((e as Error).message)

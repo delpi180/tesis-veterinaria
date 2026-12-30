@@ -1,3 +1,4 @@
+import { plural } from '@src/utils/plural'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Badge, Button, Card, Col, Empty, Flex, Row, Skeleton, Space, Tag, Tooltip, Typography } from 'antd'
@@ -95,11 +96,11 @@ export default function PanelRecepcion() {
       icono: <CalendarOutlined />, alerta: pendientes.length > 0, color: ESTADO.atencion, ir: '/turnos',
     },
     {
-      titulo: 'Stock bajo', valor: String(stockBajo.length), nota: stockBajo.length ? 'productos por reponer' : 'todo en orden',
+      titulo: 'Stock bajo', valor: String(stockBajo.length), nota: stockBajo.length ? (stockBajo.length === 1 ? 'producto por reponer' : 'productos por reponer') : 'todo en orden',
       icono: <AlertOutlined />, alerta: stockBajo.length > 0, color: ESTADO.peligro, ir: '/inventario',
     },
     {
-      titulo: 'Caja de hoy', valor: fmtMoneda(caja?.total), nota: `${caja?.num_ventas ?? 0} venta(s)`,
+      titulo: 'Caja de hoy', valor: fmtMoneda(caja?.total), nota: plural(caja?.num_ventas ?? 0, 'venta'),
       icono: <DollarOutlined />, alerta: false, color: BRAND.primary, ir: '/caja',
     },
   ]

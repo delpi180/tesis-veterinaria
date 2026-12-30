@@ -291,13 +291,15 @@ h1, h2 {
 }
 .tabla-pildoras .ant-table-thead > tr > th:first-child { padding-left: 24px !important; }
 .tabla-pildoras .ant-table-thead > tr > th::before { display: none; }
-.tabla-pildoras .ant-table-tbody > tr > td {
+.tabla-pildoras .ant-table-tbody > tr:not(.ant-table-measure-row) > td {
   background: transparent;
   border-bottom: 1px solid var(--fila-bg-hover);
   height: 49px !important;
   padding: 0 16px 0 8px !important;
 }
 .tabla-pildoras .ant-table-tbody > tr > td:first-child { padding-left: 24px !important; }
+/* La fila invisible con la que antd mide las columnas no puede tomar alto ni relleno: dejaba un hueco bajo la cabecera */
+.ant-table-tbody > tr.ant-table-measure-row > td { height: 0 !important; padding-block: 0 !important; border: 0 !important; }
 /* Pestañas de 49 px de alto aunque lleven ícono o contador (Volki) */
 .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab { height: 49px; padding-block: 0; align-items: center; }
 .ant-tabs-tab .ant-tag { line-height: 18px; }
@@ -320,7 +322,7 @@ main table:not(.fc *) thead th {
   font-size: 14px !important; font-weight: 500 !important; vertical-align: middle;
 }
 main table:not(.fc *) thead th:first-child { padding-left: 24px !important; }
-main table:not(.fc *) tbody td {
+main table:not(.fc *) tbody tr:not(.ant-table-measure-row) > td {
   height: 49px; padding: 0 16px 0 8px !important;
   font-size: 14px !important; vertical-align: middle;
 }

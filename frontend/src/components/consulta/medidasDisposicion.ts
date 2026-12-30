@@ -54,15 +54,11 @@ export function estilosDisposicion(dosColumnas: boolean, relleno: number, conLat
       : { padding: relleno, borderTop: `1px solid ${BRAND.border}` }),
   }
 
-  /** Migas de pan: caja del color de la página que «cuelga» del borde superior del panel blanco. */
+  /** Migas de pan: una línea con aire arriba. Colgadas del borde parecían tapadas por la barra superior. */
   const migas: CSSProperties = {
-    display: 'inline-block',
-    background: BRAND.body,
-    padding: '4.8px 16px 8px',
-    borderRadius: `0 0 ${MEDIDAS.tarjetaRadio}px ${MEDIDAS.tarjetaRadio}px`,
+    paddingTop: 16,
     fontSize: MEDIDAS.letraMigas,
     lineHeight: `${MEDIDAS.interlinea}px`,
-    ...(dosColumnas ? {} : { marginLeft: -relleno }),
   }
 
   return { raiz, central, lateral, migas }

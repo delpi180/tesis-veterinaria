@@ -1,5 +1,6 @@
+import ElegirArchivo from './ElegirArchivo'
 import { useState, useEffect } from 'react'
-import { Badge, Button, Card, Empty, Flex, Grid, Input, List, Select, Space, Spin, Tag, Typography, theme } from 'antd'
+import { Badge, Button, Card, Flex, Grid, Input, List, Select, Space, Spin, Tag, Typography, theme } from 'antd'
 import {
   DeleteOutlined, EyeOutlined, FileImageOutlined, FileTextOutlined, LoadingOutlined,
   PaperClipOutlined, UploadOutlined,
@@ -68,7 +69,6 @@ export default function DocumentosPaciente({ pacienteId, historiaId = null, titu
   const [subiendo, setSubiendo] = useState(false)
   const [abriendoId, setAbriendoId] = useState<number | null>(null)
   // Cambiar esta llave vacía el campo de archivo (un <input type=file> no se controla)
-  const [llaveArchivo, setLlaveArchivo] = useState(0)
 
   const urlListado = historiaId
     ? `/api/pacientes/${pacienteId}/documentos/?historia_id=${historiaId}`
@@ -109,7 +109,6 @@ export default function DocumentosPaciente({ pacienteId, historiaId = null, titu
       const nuevo = await res.json()
       setDocs(d => [nuevo, ...d])
       setArchivo(null); setDescripcion('')
-      setLlaveArchivo(k => k + 1)
       toast.success('Documento subido.')
     } catch (err) {
       toast.error((err as Error).message)
@@ -175,15 +174,7 @@ export default function DocumentosPaciente({ pacienteId, historiaId = null, titu
             Radiografías, análisis de sangre, recetas y cualquier documento (imágenes, PDF u Office). Máx. 10 MB.
           </Typography.Text>
           <Flex gap={8} wrap>
-            {/* El campo nativo de archivo ocupa la fila completa en celular y
-                comparte espacio recién en pantallas anchas. */}
-            <input
-              key={llaveArchivo}
-              type="file"
-              aria-label="Archivo a subir"
-              onChange={e => setArchivo(e.target.files?.[0] ?? null)}
-              style={{ flex: movil ? '1 1 100%' : '1 1 0', minWidth: 0, fontSize: 13 }}
-            />
+            <ElegirArchivo archivo={archivo} onElegir={setArchivo} block={movil} />
             <Select
               value={categoria}
               onChange={setCategoria}
@@ -192,8 +183,6 @@ export default function DocumentosPaciente({ pacienteId, historiaId = null, titu
               style={{ width: movil ? '100%' : 160 }}
               options={CATEGORIAS.map(c => ({ value: c.v, label: c.l }))}
             />
-          </Flex>
-          <Flex gap={8} wrap>
             <Input
               value={descripcion}
               onChange={e => setDescripcion(e.target.value)}
@@ -223,11 +212,9 @@ export default function DocumentosPaciente({ pacienteId, historiaId = null, titu
           <Space><Spin indicator={<LoadingOutlined />} /> <Typography.Text type="secondary">Cargando documentos…</Typography.Text></Space>
         </Flex>
       ) : docs.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          style={{ padding: '24px 0' }}
-          description={historiaId ? 'Aún no hay documentos en esta consulta' : 'Aún no hay documentos para esta mascota'}
-        />
+        <Typography.Text type="secondary" style={{ display: 'block', padding: '12px 16px' }}>
+          {historiaId ? 'Aún no hay documentos en esta consulta.' : 'Aún no hay documentos para esta mascota.'}
+        </Typography.Text>
       ) : (
         <List
           dataSource={docs}

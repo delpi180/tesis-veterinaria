@@ -12,7 +12,7 @@ import type { BreadcrumbProps } from 'antd'
 import { estilosDisposicion } from './medidasDisposicion'
 
 interface Props {
-  /** Migas de pan: caja gris pegada arriba del panel blanco (como en Volki). */
+  /** Migas de pan: una línea arriba del contenido. */
   migas?: BreadcrumbProps['items']
   /** Título, pestañas y acciones: va debajo de las migas. */
   encabezado?: ReactNode

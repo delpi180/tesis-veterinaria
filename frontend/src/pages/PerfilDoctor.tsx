@@ -1,3 +1,4 @@
+import { plural } from '@src/utils/plural'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Button, Card, Col, Descriptions, Empty, Flex, Row, Skeleton, Space, Table, Tag, Typography } from 'antd'
@@ -170,7 +171,7 @@ export default function PerfilDoctor() {
 
         <Panel titulo="Asistencia reciente" icono={<ClockCircleOutlined />}
           accion={<Text type="secondary" style={{ fontSize: 12 }}>
-            {asistencia.total_dias} día(s) · {asistencia.total_horas} h totales · {asistencia.tardanzas} tardanza(s)
+            {plural(asistencia.total_dias, 'día')} · {asistencia.total_horas} h totales · {plural(asistencia.tardanzas, 'tardanza')}
           </Text>}>
           <Table<Marcacion> rowKey="id" size="middle" columns={colAsistencia} dataSource={asistencia.recientes}
             pagination={false} scroll={{ x: 'max-content' }} locale={vacio('Sin marcaciones registradas')} />

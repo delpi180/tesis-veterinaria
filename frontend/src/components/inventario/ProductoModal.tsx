@@ -1,3 +1,4 @@
+import CampoFecha from '../CampoFecha'
 import { useState } from 'react'
 import { Alert, Checkbox, Col, Divider, Flex, Input, InputNumber, Modal, Row, Select, Typography } from 'antd'
 import { api } from '../../services/api'
@@ -194,7 +195,7 @@ export default function ProductoModal({ producto, categoria, onCerrar, onGuardad
           <Col xs={24} sm={12}>
             <Flex vertical gap={6}>
               {etiqueta('pr-venc', 'Vence el')}
-              <Input id="pr-venc" type="date" value={form.fecha_vencimiento} onChange={e => campo('fecha_vencimiento', e.target.value)} />
+              <CampoFecha id="pr-venc" value={form.fecha_vencimiento} onChange={v => campo('fecha_vencimiento', v)} />
             </Flex>
           </Col>
           <Col xs={24} sm={12}>

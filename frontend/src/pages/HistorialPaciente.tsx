@@ -3,7 +3,7 @@ import { Link, useParams, useNavigate, useLocation } from 'react-router-dom'
 import { Alert, Button, Card, Col, Drawer, Empty, Flex, Grid, Row, Skeleton as EsqueletoAntd, Statistic, Table, Tabs, Tag, Typography } from 'antd'
 import { ArrowRightOutlined, MedicineBoxOutlined } from '@ant-design/icons'
 import { BRAND, PDF_MARCA } from '@src/core/color'
-import { Download, FileText, Weight, ClipboardList, TrendingUp, Pencil, Trash2, Syringe, LayoutDashboard, Bug, Scissors, Microscope, Pill } from 'lucide-react'
+import { Download, TrendingUp, Pencil, Trash2, Syringe } from 'lucide-react'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
@@ -535,15 +535,15 @@ export default function HistorialPaciente() {
 
   const TABS = [
     // El mismo orden que Volki; «Resumen» y «Recetas» son nuestras y van al final
-    { id: 'historia',   label: 'Historia',   Icon: FileText,        count: null },
-    { id: 'consultas',  label: 'Consultas',  Icon: ClipboardList,   count: historias.length },
-    { id: 'complementarios', label: 'M. Complementarios', Icon: Microscope, count: null },
-    { id: 'vacunas',    label: 'Vacunas',    Icon: Syringe,         count: null },
-    { id: 'antiparasitarios', label: 'Antiparasitarios', Icon: Bug, count: null },
-    { id: 'estetica',   label: 'Estética',   Icon: Scissors,        count: null },
-    { id: 'peso',       label: 'Peso',       Icon: Weight,          count: null },
-    { id: 'resumen',    label: 'Resumen',    Icon: LayoutDashboard, count: null },
-    { id: 'recetas',    label: 'Recetas',    Icon: Pill,            count: null },
+    { id: 'historia',   label: 'Historia', count: null },
+    { id: 'consultas',  label: 'Consultas', count: historias.length },
+    { id: 'complementarios', label: 'Complementarios', count: null },
+    { id: 'vacunas',    label: 'Vacunas', count: null },
+    { id: 'antiparasitarios', label: 'Antiparasitarios', count: null },
+    { id: 'estetica',   label: 'Estética', count: null },
+    { id: 'peso',       label: 'Peso', count: null },
+    { id: 'resumen',    label: 'Resumen', count: null },
+    { id: 'recetas',    label: 'Recetas', count: null },
   ]
 
   const ancho = !!Grid.useBreakpoint().md
@@ -555,10 +555,9 @@ export default function HistorialPaciente() {
     { title: paciente?.nombre ?? `Paciente #${pacienteId}` },
   ]
 
-  // Como en Volki, la fila de pestañas lleva la acción principal a la derecha; el nombre y el PDF
-  // están en la columna derecha y las migas arriba, así que no hay una fila de título aparte.
+  // Las acciones van en su propia fila: al lado de las pestañas les quitaban sitio y cinco de las ocho quedaban ocultas.
   const atender = (
-    <Flex gap={8} wrap>
+    <Flex gap={8} wrap justify={ancho ? 'flex-end' : undefined}>
       <CompartirCarnet pacienteId={pacienteId} mascota={paciente?.nombre} propietario={cliente?.nombre} telefono={cliente?.telefono} />
       <Button type="primary" icon={<MedicineBoxOutlined />}
         onClick={() => navigate(`/consultas/${pacienteId}`, { state: { paciente, cliente, citaId } })}>
@@ -582,8 +581,7 @@ export default function HistorialPaciente() {
       )}
     >
       <Flex vertical gap={16} className="animar">
-        {/* En el celular las acciones no caben al lado de las pestañas: van arriba, completas. */}
-        {!ancho && atender}
+        {atender}
 
         {!avisoCerrado && state?.guardada && (
           <Alert
@@ -622,11 +620,10 @@ export default function HistorialPaciente() {
         <Tabs
           activeKey={tab}
           onChange={setTab}
-          tabBarExtraContent={ancho ? atender : undefined}
+          tabBarGutter={ancho ? 16 : undefined}
           style={{ minWidth: 0 }}
-          items={TABS.map(({ id, label, Icon, count }) => ({
+          items={TABS.map(({ id, label, count }) => ({
             key: id,
-            icon: <Icon size={15} />,
             label: (
               <span>
                 {label}

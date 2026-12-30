@@ -6,6 +6,7 @@
  * Alergias y condiciones crónicas ya no se piden aquí (Volki no las tiene); lo
  * que estaba anotado se conserva porque no se envía al guardar.
  */
+import CampoFecha from '../CampoFecha'
 import { useEffect, useState } from 'react'
 import { Alert, Checkbox, Col, Form, Input, Modal, Radio, Row, Select } from 'antd'
 import { api } from '../../services/api'
@@ -201,7 +202,7 @@ export default function MascotaModal({ abierto, clienteId, mascota, onCerrar, on
           </Col>
           <Col xs={24} sm={8}>
             <Form.Item name="fecha_nacimiento" label="Fecha de nacimiento" rules={obligatorio('Pon la fecha de nacimiento (puede ser aproximada).')}>
-              <Input type="date" max={hoyISOPeru()} />
+              <CampoFecha max={hoyISOPeru()} />
             </Form.Item>
           </Col>
           <Col xs={24} sm={8}><Form.Item name="microchip" label="Número de chip"><Input maxLength={50} /></Form.Item></Col>
