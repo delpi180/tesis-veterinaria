@@ -8,6 +8,7 @@ sillas en una clínica.
     cd backend
     python -m pytest tests/test_tratamientos.py -v
 """
+from tests.conftest import borrar_mascota
 from core.tiempo import hoy_peru
 from datetime import date, timedelta
 
@@ -133,7 +134,7 @@ def test_el_que_termino_y_no_volvio_queda_marcado(client, admin, paciente):
         t2 = client.get(f"/api/tratamientos/?paciente_id={otro}", headers=admin).json()[0]
         assert t2["sin_control"] is False
     finally:
-        client.delete(f"/api/pacientes/{otro}", headers=admin)
+        borrar_mascota(otro)
 
 
 def test_suspender_exige_motivo_y_corta_hoy(client, admin, paciente):
@@ -176,14 +177,15 @@ def test_reabrir_deshace_un_cierre_por_error(client, admin, paciente):
     assert r.json()["motivo_corte"] is None
 
 
-def test_borrar_la_consulta_se_lleva_sus_tratamientos(client, admin, paciente):
-    """No pueden quedar tratamientos huérfanos de una consulta que ya no existe."""
+def test_anular_la_consulta_suspende_sus_tratamientos(client, admin, doctor, paciente):
+    """Nadie debe dar seguimiento a un medicamento de una consulta anulada."""
     historias = client.get(f"/api/pacientes/{paciente}/historias/", headers=admin).json()
     h = next(x for x in historias if any(
         (i.get("medicamento") or "") == "Amoxicilina QA" for i in (x.get("tratamiento_items") or [])))
-    assert client.delete(f"/api/pacientes/{paciente}/historias/{h['id']}", headers=admin).status_code == 204
+    assert client.post(f"/api/pacientes/{paciente}/historias/{h['id']}/anular", json={"motivo": "caso duplicado"}, headers=doctor).status_code == 204
 
-    assert not any(x["medicamento"] == "Amoxicilina QA" for x in _mios(client, admin, paciente))
+    amoxi = [x for x in _mios(client, admin, paciente) if x["medicamento"] == "Amoxicilina QA"]
+    assert all(x["estado"] == "suspendido" for x in amoxi)
 
 
 def test_el_resumen_cuenta_lo_de_la_clinica(client, admin, paciente):

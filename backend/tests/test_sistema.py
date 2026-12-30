@@ -5,6 +5,7 @@ Se ejecutan contra la base de datos configurada en .env. Limpian sus propios dat
     cd backend
     ./venv/Scripts/python.exe -m pytest tests/ -v
 """
+from tests.conftest import borrar_mascota
 import io
 import uuid
 
@@ -159,7 +160,7 @@ def test_mascota_campos_ampliados(client, admin):
         assert nuevo["esterilizado"] is True
         assert nuevo["alergias"] == "Penicilina"
     finally:
-        client.delete(f"/api/pacientes/{nuevo['id']}", headers=admin)
+        borrar_mascota(nuevo['id'])
 
 
 # ── Dashboard ────────────────────────────────────────────────────────────────
@@ -187,7 +188,7 @@ def test_historia_firma_del_doctor(client, admin, doctor):
         assert h["veterinario_nombre"] == "QA Doctor"
         assert h["veterinario_id"] is not None
     finally:
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()
@@ -209,16 +210,16 @@ def test_historia_editar_y_eliminar(client, admin, doctor):
         assert r_put.status_code == 200
         assert r_put.json()["motivo_consulta"] == "Control anual actualizado"
 
-        # eliminar
-        r_del = client.delete(f"/api/pacientes/{pac['id']}/historias/{h['id']}", headers=doctor)
+        # anular: sale del historial, no se borra
+        r_del = client.post(f"/api/pacientes/{pac['id']}/historias/{h['id']}/anular", json={"motivo": "prueba QA"}, headers=doctor)
         assert r_del.status_code == 204
         # ya no debe existir
         assert client.get(f"/api/pacientes/{pac['id']}/historias/{h['id']}", headers=doctor).status_code == 404
 
-        # eliminar una inexistente → 404
-        assert client.delete(f"/api/pacientes/{pac['id']}/historias/999999", headers=doctor).status_code == 404
+        # anular una inexistente → 404
+        assert client.post(f"/api/pacientes/{pac['id']}/historias/999999/anular", json={"motivo": "prueba QA"}, headers=doctor).status_code == 404
     finally:
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()
@@ -265,7 +266,7 @@ def test_documentos_paciente_flujo(client, admin, doctor):
         assert client.delete(f"/api/pacientes/{pac['id']}/documentos/{doc['id']}", headers=doctor).status_code == 204
         assert client.get(f"/api/pacientes/{pac['id']}/documentos/{doc['id']}/descargar", headers=doctor).status_code == 404
     finally:
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()
@@ -317,11 +318,11 @@ def test_documento_adjunto_a_historia_puntual(client, admin, doctor):
         filtrado = client.get(f"/api/pacientes/{pac['id']}/documentos/?historia_id={hist['id']}", headers=doctor).json()
         assert [d["id"] for d in filtrado] == [doc["id"]]
 
-        # Borrar la historia borra en cascada su documento adjunto (no queda huérfano)
-        assert client.delete(f"/api/pacientes/{pac['id']}/historias/{hist['id']}", headers=doctor).status_code == 204
-        assert client.get(f"/api/pacientes/{pac['id']}/documentos/{doc['id']}/descargar", headers=doctor).status_code == 404
+        # Anular la historia conserva su documento: una radiografía sigue siendo del paciente
+        assert client.post(f"/api/pacientes/{pac['id']}/historias/{hist['id']}/anular", json={"motivo": "prueba QA"}, headers=doctor).status_code == 204
+        assert client.get(f"/api/pacientes/{pac['id']}/documentos/{doc['id']}/descargar", headers=doctor).status_code == 200
     finally:
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()
@@ -353,7 +354,7 @@ def test_registros_clinicos_flujo(client, admin, doctor):
         assert client.delete(f"/api/pacientes/{pac['id']}/registros/{reg['id']}", headers=doctor).status_code == 204
         assert len(client.get(f"/api/pacientes/{pac['id']}/registros/", headers=doctor).json()) == 1
     finally:
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()
@@ -494,7 +495,7 @@ def test_mi_panel_muestra_trabajo_de_los_colegas(client, admin, doctor):
         # La limpieza va por SQL y tolera fallos parciales: si se hiciera solo
         # por la API y una creación falló antes, quedarían restos que rompen la
         # siguiente corrida.
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM historias_clinicas WHERE veterinario_id IN "
                         "(SELECT id FROM usuarios WHERE usuario = :u)"), {"u": usuario_colega})
@@ -537,7 +538,7 @@ def test_admin_se_refleja_en_doctor(client, admin, doctor):
         _limpiar_asistencia(doc_id)
         if cita:
             client.delete(f"/api/citas/{cita['id']}", headers=admin)
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()
@@ -591,7 +592,7 @@ def test_doctor_persiste_y_se_comparte(client, admin, doctor):
         panel = client.get("/api/mi-panel/", headers=doctor).json()
         assert panel["resumen_historias"]["total"] >= 1
     finally:
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()
@@ -647,7 +648,7 @@ def test_turno_creado_por_doctor_se_autoasigna(client, doctor, admin):
         panel = client.get("/api/mi-panel/", headers=doctor).json()
         assert any(t["id"] == cita["id"] for t in panel["mis_turnos"])
     finally:
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit(); db.close()

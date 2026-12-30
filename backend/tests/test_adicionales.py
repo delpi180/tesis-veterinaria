@@ -34,7 +34,7 @@ def test_busqueda_global_flujo(client, admin):
         
         cita = client.post("/api/citas/", json={
             "paciente_id": pac_id,
-            "fecha_hora": "2026-07-20T10:00:00",
+            "fecha_hora": "2030-07-20T10:00:00",
             "motivo": "BusquedaUnica Motivo",
             "estado": "pendiente"
         }, headers=admin).json()
@@ -223,7 +223,7 @@ def test_citas_crud_completo(client, admin):
         # 2. Crear cita para el paciente
         r = client.post("/api/citas/", json={
             "paciente_id": pac_id,
-            "fecha_hora": "2026-07-15T15:30:00",
+            "fecha_hora": "2030-07-15T15:30:00",
             "motivo": "Control rutinario",
             "estado": "pendiente"
         }, headers=admin)
@@ -236,7 +236,7 @@ def test_citas_crud_completo(client, admin):
         # 3. Intentar crear cita para un paciente inexistente (espera 404)
         r_error = client.post("/api/citas/", json={
             "paciente_id": 99999,
-            "fecha_hora": "2026-07-15T15:30:00",
+            "fecha_hora": "2030-07-15T15:30:00",
             "motivo": "Error",
             "estado": "pendiente"
         }, headers=admin)

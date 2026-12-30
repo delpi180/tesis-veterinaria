@@ -11,6 +11,8 @@ from database import get_db
 from models import Cita, Paciente, Usuario
 from schemas import CitaCreate, CitaUpdate, CitaResponse
 from core.deps import usuario_actual
+from core.tiempo import PERU_TZ, hoy_peru
+from services.agenda import turno_encima
 
 router = APIRouter(prefix="/api/citas", tags=["Citas"])
 
@@ -117,27 +119,39 @@ async def poll_sse_events():
 _CANDADO_AGENDA = 4101   # espacio propio de candados de Postgres para la agenda
 
 
-def _verificar_choque(db: Session, veterinario_id: Optional[int], fecha_hora, excluir_id: Optional[int] = None):
+def _verificar_choque(db: Session, veterinario_id: Optional[int], fecha_hora, fecha_fin=None, excluir_id: Optional[int] = None):
     """Control real (no solo aviso en el frontend): un mismo doctor no puede
-    tener dos turnos activos (no cancelados) a la misma fecha y hora exacta."""
+    tener dos turnos activos (no cancelados) que se crucen en el tiempo."""
     if not veterinario_id:
         return
     # Dos recepcionistas guardando en el mismo instante pasaban las dos la revisión,
     # porque ninguna veía aún el turno de la otra. El candado es por doctor y se
     # suelta solo al terminar la transacción: no frena la agenda de los demás.
     db.execute(select(func.pg_advisory_xact_lock(_CANDADO_AGENDA, veterinario_id)))
-    q = db.query(Cita).filter(
-        Cita.veterinario_id == veterinario_id,
-        Cita.fecha_hora == fecha_hora,
-        Cita.estado != "cancelada",
-    )
-    if excluir_id is not None:
-        q = q.filter(Cita.id != excluir_id)
-    if q.first() is not None:
+    otro = turno_encima(db, veterinario_id, fecha_hora, fecha_fin, excluir_id)
+    if otro is not None:
+        hora = otro.fecha_hora.astimezone(PERU_TZ).strftime("%H:%M")
+        con = f" con {otro.paciente.nombre}" if otro.paciente else ""
         raise HTTPException(
             status_code=409,
-            detail="Este doctor ya tiene un turno activo a esa misma fecha y hora.",
+            detail=f"Este doctor ya tiene un turno a las {hora}{con} que se cruza con ese horario.",
         )
+
+
+def _verificar_horario(inicio: datetime, fin: Optional[datetime]):
+    """Turnos que no pueden existir. De madrugada sí se permite: hay urgencias."""
+    if inicio.tzinfo is None:
+        inicio = inicio.replace(tzinfo=PERU_TZ)
+    if fin is not None:
+        if fin.tzinfo is None:
+            fin = fin.replace(tzinfo=PERU_TZ)
+        if fin <= inicio:
+            raise HTTPException(status_code=422, detail="El turno debe terminar después de empezar.")
+        if fin - inicio > timedelta(hours=24):
+            raise HTTPException(status_code=422, detail="Un turno no puede durar más de un día.")
+    # Lo de hoy se acepta aunque la hora ya pasó: se anota a quien llegó sin cita.
+    if inicio.astimezone(PERU_TZ).date() < hoy_peru():
+        raise HTTPException(status_code=422, detail="No se puede agendar un turno en un día que ya pasó.")
 
 
 @router.post("/", response_model=CitaResponse, status_code=status.HTTP_201_CREATED)
@@ -150,12 +164,13 @@ def crear_cita(
     paciente = db.get(Paciente, payload.paciente_id)
     if not paciente:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
+    _verificar_horario(payload.fecha_hora, payload.fecha_fin)
     datos = payload.model_dump()
     # Trazabilidad: si lo crea un doctor y no eligió otro veterinario, se le asigna
     # a él automáticamente → así el turno SIEMPRE aparece en su "Mi panel".
     if datos.get("veterinario_id") is None and usuario and usuario.rol == "veterinario":
         datos["veterinario_id"] = usuario.id
-    _verificar_choque(db, datos.get("veterinario_id"), datos["fecha_hora"])
+    _verificar_choque(db, datos.get("veterinario_id"), datos["fecha_hora"], datos.get("fecha_fin"))
     ahora = datetime.now(timezone.utc)
     quien = usuario.usuario if usuario else None
     cita = Cita(**datos, creado_por=quien, actualizado_por=quien, actualizado_en=ahora)
@@ -256,10 +271,18 @@ def actualizar_cita(
         raise HTTPException(status_code=404, detail="Cita no encontrada")
 
     datos = payload.model_dump(exclude_unset=True)
-    nueva_fecha = datos.get("fecha_hora", cita.fecha_hora)
-    nuevo_vet   = datos.get("veterinario_id", cita.veterinario_id)
-    if "fecha_hora" in datos or "veterinario_id" in datos:
-        _verificar_choque(db, nuevo_vet, nueva_fecha, excluir_id=cita.id)
+    # Solo se revisa si cambió algo que ocupa la agenda (mover, alargar, otro doctor o
+    # reactivar una cancelada): corregir una nota no puede fallar por el horario.
+    antes = (cita.fecha_hora, cita.fecha_fin, cita.veterinario_id, cita.estado == "cancelada")
+    fin_nuevo = datos.get("fecha_fin", cita.fecha_fin)
+    if "fecha_hora" in datos and "fecha_fin" not in datos and cita.fecha_fin:
+        fin_nuevo = datos["fecha_fin"] = datos["fecha_hora"] + (cita.fecha_fin - cita.fecha_hora)
+    despues = (datos.get("fecha_hora", cita.fecha_hora), fin_nuevo,
+               datos.get("veterinario_id", cita.veterinario_id), datos.get("estado", cita.estado) == "cancelada")
+    if despues[:2] != antes[:2]:
+        _verificar_horario(*despues[:2])
+    if despues != antes and not despues[3]:
+        _verificar_choque(db, despues[2], despues[0], despues[1], excluir_id=cita.id)
 
     estado_anterior = cita.estado
     if "fecha_hora" in datos and datos["fecha_hora"] != cita.fecha_hora:

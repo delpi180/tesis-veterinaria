@@ -1,13 +1,15 @@
+import re
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session, selectinload, joinedload
 
 from database import get_db
 from models import (
-    CierreCaja, Cliente, MovimientoInventario, PagoVenta, Paciente, Producto, Servicio,
+    CierreCaja, Cliente, HistoriaClinica, MovimientoInventario, PagoVenta, Paciente, Producto, Servicio,
     Usuario, Venta, VentaBorrador, VentaItem,
 )
 from schemas import (
@@ -15,6 +17,8 @@ from schemas import (
 )
 from core.deps import usuario_actual, solo_admin
 from core.tiempo import PERU_TZ, hoy_peru
+from services.dictado_productos import buscar, interpretar_venta
+from services.historia_extractor import _quitar_tildes
 
 router = APIRouter(prefix="/api/ventas", tags=["Ventas"])
 
@@ -49,6 +53,82 @@ def _loader(q):
         selectinload(Venta.items).joinedload(VentaItem.paciente),
         selectinload(Venta.pagos),
     )
+
+
+# ── Armar la cuenta sin teclear ──────────────────────────────────────────────
+
+class DictadoVenta(BaseModel):
+    texto: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/interpretar")
+def interpretar_dictado(body: DictadoVenta, db: Session = Depends(get_db)):
+    """«Una consulta general y dos bravecto, paga con Yape» → líneas para revisar. No guarda nada."""
+    if not body.texto.strip():
+        raise HTTPException(status_code=400, detail="Escribe o dicta qué se va a cobrar.")
+    productos = db.query(Producto).filter(Producto.activo.is_(True)).all()
+    servicios = db.query(Servicio).filter(Servicio.activo.is_(True)).all()
+
+    def palabras(*textos):
+        return set(re.findall(r"[a-z]+", _quitar_tildes(" ".join(t or "" for t in textos))))
+
+    personas = [
+        {"palabras": palabras(c.nombre, c.apellido), "cliente_id": c.id, "nombre": c.nombre, "dni": c.dni,
+         "paciente_id": None, "mascota": None}
+        for c in db.query(Cliente.id, Cliente.nombre, Cliente.apellido, Cliente.dni)
+    ] + [
+        {"palabras": palabras(m.mascota), "cliente_id": m.id, "nombre": m.nombre, "dni": m.dni,
+         "paciente_id": m.paciente_id, "mascota": m.mascota}
+        for m in db.query(Paciente.id.label("paciente_id"), Paciente.nombre.label("mascota"),
+                          Cliente.id, Cliente.nombre, Cliente.dni).join(Cliente, Paciente.cliente_id == Cliente.id)
+    ]
+    r = interpretar_venta(body.texto, productos, servicios, personas)
+    r["titulares"] = [{k: v for k, v in p.items() if k != "palabras"} for p in r["titulares"][:8]]
+    return r
+
+
+# Qué servicio se cobra según el tipo de consulta, si la clínica lo tiene en su lista.
+_SERVICIO_DE = {"urgencia": "consulta de urgencia", "vacunacion": "vacunacion"}
+
+
+@router.get("/desde-consulta/{historia_id}")
+def cuenta_de_consulta(historia_id: int, db: Session = Depends(get_db)):
+    """Propone qué cobrar por una consulta: el servicio y lo que salió del inventario."""
+    h = db.get(HistoriaClinica, historia_id)
+    if not h:
+        raise HTTPException(status_code=404, detail="Consulta no encontrada")
+    servicios = db.query(Servicio).filter(Servicio.activo.is_(True)).all()
+    lineas, avisos = [], []
+    for nombre in (_SERVICIO_DE.get(h.tipo_consulta or ""), "consulta general"):
+        s = buscar(nombre, servicios) if nombre else []
+        if s:
+            lineas.append({"tipo": "servicio", "id": s[0].id, "nombre": s[0].nombre, "cantidad": 1})
+            break
+    cantidades: dict[int, int] = {}
+    for i in (h.productos_aplicados or []):
+        if isinstance(i, dict) and str(i.get("producto_id") or "").isdigit():
+            pid = int(i["producto_id"])
+            try:
+                cuantos = max(1, round(float(i.get("cantidad") or 1)))
+            except (TypeError, ValueError):
+                cuantos = 1
+            cantidades[pid] = cantidades.get(pid, 0) + cuantos
+    for i in (h.tratamiento_items or []):
+        if isinstance(i, dict) and str(i.get("producto_id") or "").isdigit():
+            cantidades.setdefault(int(i["producto_id"]), 1)
+    for pid, n in cantidades.items():
+        p = db.get(Producto, pid)
+        if not p or not p.activo:
+            continue
+        if (p.stock or 0) < n:
+            avisos.append(f"{p.nombre}: no alcanza el stock (quedan {p.stock or 0}).")
+            if not p.stock:
+                continue
+            n = p.stock
+        lineas.append({"tipo": "producto", "id": p.id, "nombre": p.nombre, "cantidad": n})
+    pac = h.paciente
+    return {"cliente_id": pac.cliente_id if pac else None, "paciente_id": h.paciente_id,
+            "mascota": pac.nombre if pac else None, "lineas": lineas, "avisos": avisos}
 
 
 # ── Crear venta (transaccional) ───────────────────────────────────────────────

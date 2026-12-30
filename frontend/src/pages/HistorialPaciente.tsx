@@ -14,7 +14,8 @@ import autoTable from 'jspdf-autotable'
 // autoTable deja en el documento dónde terminó la última tabla; el tipo de jsPDF no lo declara.
 const _ultimaTabla = (d: jsPDF) => (d as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable
 import { api, esVeterinario } from '../services/api'
-import { useConfirmar } from '../components/Confirmar'
+import AnularConsultaModal from '../components/consulta/AnularConsultaModal'
+import ConsultasAnuladas from '../components/consulta/ConsultasAnuladas'
 import { useToast } from '../components/Toast'
 import RegistrosPaciente from '../components/RegistrosPaciente'
 import type { Registro } from '../components/RegistrosPaciente'
@@ -29,6 +30,7 @@ import CitaModal from '../components/cliente/CitaModal'
 import CambiarResponsable from '../components/cliente/CambiarResponsable'
 import { formatoTiempo } from '../components/consulta/Cronometro'
 import { hoyISOPeru } from '@src/utils/historiaClinica'
+import type { Historia } from '@src/utils/historiaClinica'
 import { SISTEMAS_VER as SISTEMAS_EOP, SISTEMA_LABELS, textoCondicion, textoHidratacion, textoTratamiento } from '@src/utils/historiaClinica'
 
 // ── Catálogos de etiquetas (solo lectura) ───────────────────────────────────
@@ -132,7 +134,7 @@ function HistoriaCard({ h, paciente, cliente, defaultOpen, onEdit, onDelete }) {
         {onDelete && (
           <button
             onClick={() => onDelete(h)}
-            title="Eliminar esta consulta"
+            title="Anular esta consulta"
             className="px-3 flex items-center justify-center border-l border-white/20 hover:bg-rose-600 transition shrink-0"
           >
             <Trash2 className="w-4 h-4" />
@@ -420,7 +422,7 @@ function fichaConsultaPDF(paciente, cliente, h) {
 
 // ── Página ───────────────────────────────────────────────────────────────────
 export default function HistorialPaciente() {
-  const confirmar = useConfirmar()
+  const [porAnular, setPorAnular] = useState<Historia | null>(null)   // consulta que se va a anular
   const { pacienteId } = useParams()
   const navigate = useNavigate()
   const { state } = useLocation()
@@ -443,29 +445,14 @@ export default function HistorialPaciente() {
   const [avisoCerrado, setAvisoCerrado] = useState(false)
   const citaId = state?.citaId ?? null
 
+  // La caja la lleva recepción: la venta se abre con el servicio y los productos de la consulta
+  const cobrar = (consultaId: number) => navigate('/ventas', {
+    state: { abrirVenta: true, clienteId: paciente?.cliente_id, consultaId } })
+
   const handleEdit = (h) => {
     navigate(`/consultas/${pacienteId}`, {
       state: { paciente, cliente, editarHistoriaId: h.id }
     })
-  }
-
-  const handleDelete = async (h) => {
-    const fecha = new Date(h.fecha || h.creado_en).toLocaleDateString('es-PE', {
-      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima',
-    })
-    if (!await confirmar({
-      titulo: 'Eliminar consulta',
-      mensaje: `Se borrará la consulta del ${fecha} del historial de este paciente.`,
-      detalle: 'No se puede deshacer. Es parte del registro clínico del animal.',
-      confirmarTexto: 'Eliminar consulta',
-    })) return
-    try {
-      await api.del(`/api/pacientes/${pacienteId}/historias/${h.id}`)
-      setHistorias(p => p.filter(x => x.id !== h.id))
-      toast.success('Consulta eliminada correctamente')
-    } catch (e) {
-      toast.error(e.message ?? 'No se pudo eliminar la consulta.')
-    }
   }
 
   // Próximos turnos del paciente, para el módulo de recordatorios de la derecha
@@ -604,6 +591,18 @@ export default function HistorialPaciente() {
             title={state.guardada === 'actualizada'
               ? 'Consulta actualizada.'
               : `Consulta guardada.${typeof state.segundos === 'number' ? ` Tiempo de registro: ${formatoTiempo(state.segundos)}.` : ''}`}
+            description={
+              <Flex vertical gap={8} align="flex-start">
+                {state.receta === 'emitida' && 'La receta quedó en la pestaña Recetas, para descargar o enviar por WhatsApp.'}
+                {state.receta === 'pendiente' && 'La receta la emite el veterinario desde su cuenta.'}
+                <Flex gap={8} wrap>
+                  {state.receta === 'emitida' && <Button size="small" onClick={() => setTab('recetas')}>Ver receta</Button>}
+                  {state.consultaId && state.guardada === 'nueva' && !esVeterinario() && (
+                    <Button size="small" type="primary" onClick={() => cobrar(state.consultaId)}>Cobrar esta consulta</Button>
+                  )}
+                </Flex>
+              </Flex>
+            }
           />
         )}
         {!avisoCerrado && !state?.guardada && citaId && (
@@ -725,6 +724,7 @@ export default function HistorialPaciente() {
                 ]}
               />
             )}
+            {tab === 'consultas' && <ConsultasAnuladas pacienteId={pacienteId!} refresco={historias.length} />}
 
             {/* ── VACUNAS ─────────────────────────────────────────────────── */}
             {tab === 'vacunas' && (
@@ -774,19 +774,27 @@ export default function HistorialPaciente() {
 
       </Flex>
 
-      {/* Consulta abierta desde la línea de tiempo: la misma tarjeta con PDF, editar y eliminar */}
+      {/* Consulta abierta desde la línea de tiempo: la misma tarjeta con PDF, editar y anular */}
       <Drawer
         open={!!detalle} onClose={() => setDetalle(null)} size="large" destroyOnHidden
         title={detalle ? `Consulta del ${fmtFecha(detalle.fecha || detalle.creado_en)}` : ''}
+        extra={detalle && !esVeterinario() && <Button type="primary" onClick={() => cobrar(detalle.id)}>Cobrar</Button>}
       >
         {detalle && (
           <HistoriaCard
             h={detalle} paciente={paciente} cliente={cliente} defaultOpen
             onEdit={handleEdit}
-            onDelete={h => { setDetalle(null); handleDelete(h) }}
+            onDelete={esVeterinario() ? h => { setDetalle(null); setPorAnular(h) } : undefined}
           />
         )}
       </Drawer>
+
+      {porAnular && (
+        <AnularConsultaModal
+          historia={porAnular} pacienteId={pacienteId!} onCerrar={() => setPorAnular(null)}
+          onAnulada={h => { setHistorias(p => p.filter(x => x.id !== h.id)); setPorAnular(null) }}
+        />
+      )}
 
       <MascotaModal
         abierto={editandoFicha} mascota={paciente}

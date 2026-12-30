@@ -141,7 +141,9 @@ export default function Usuarios() {
     if (!form.nombre.trim()) { setErrorModal('El nombre es obligatorio.'); return }
     if (!editId) {
       if (form.usuario.trim().length < 3) { setErrorModal('El usuario debe tener al menos 3 caracteres.'); return }
-      if (form.password.length < 4) { setErrorModal('La contraseña debe tener al menos 4 caracteres.'); return }
+      if (form.password.length < 8) { setErrorModal('La contraseña debe tener al menos 8 caracteres.'); return }
+    } else if (form.password && form.password.length < 8) {
+      setErrorModal('La contraseña nueva debe tener al menos 8 caracteres.'); return
     }
     setGuardando(true); setErrorModal(null)
     try {
@@ -289,7 +291,7 @@ export default function Usuarios() {
             <Flex vertical gap={6} style={{ flex: '1 1 200px' }}>
               <label htmlFor="usr-clave"><Text strong>{editId ? 'Nueva contraseña' : 'Contraseña *'}</Text></label>
               <Input.Password id="usr-clave" size="large" autoComplete="new-password"
-                placeholder={editId ? 'Vacío = sin cambio' : '••••'}
+                placeholder={editId ? 'Vacío = sin cambio' : 'Mínimo 8 caracteres'}
                 value={form.password} onChange={e => campo('password', e.target.value)} />
             </Flex>
             <Flex vertical gap={6} style={{ flex: '1 1 200px' }}>

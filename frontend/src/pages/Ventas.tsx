@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Card, Col, Empty, Flex, Input, Progress, Row, Skeleton, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
-  CloseOutlined, CreditCardOutlined, DownloadOutlined, FilePdfOutlined, FileTextOutlined, MedicineBoxOutlined, PlusOutlined,
+  CloseOutlined, CreditCardOutlined, DownloadOutlined, FilePdfOutlined, FileTextOutlined, MedicineBoxOutlined, AudioOutlined, PlusOutlined,
   ShoppingCartOutlined, ShoppingOutlined, StopOutlined, TrophyOutlined, RiseOutlined,
 } from '@ant-design/icons'
 import { api } from '../services/api'
@@ -29,7 +29,7 @@ interface ResumenMes {
 }
 
 export default function Ventas() {
-  const { state } = useLocation() as { state: { abrirVenta?: boolean; clienteId?: number | string } | null }
+  const { state } = useLocation() as { state: { abrirVenta?: boolean; clienteId?: number | string; consultaId?: number } | null }
   const navigate = useNavigate()
   const toast = useToast()
   const confirmar = useConfirmar()
@@ -48,6 +48,8 @@ export default function Ventas() {
 
   // Punto de venta: `posAbierto` lo monta; `clienteInicial` solo si llegamos desde la ficha de una mascota.
   const [posAbierto, setPosAbierto] = useState(false)
+  const [dictando, setDictando] = useState(false)
+  const [consultaId, setConsultaId] = useState<number | null>(null)
   const [clienteInicial, setClienteInicial] = useState<string | undefined>()
 
   // Aparte de la lista: si el resumen falla, igual se puede vender
@@ -81,6 +83,8 @@ export default function Ventas() {
   useEffect(() => {
     if (!state?.abrirVenta) return
     setClienteInicial(state.clienteId ? String(state.clienteId) : undefined)
+    setConsultaId(state.consultaId ?? null)
+    setDictando(false)
     setPosAbierto(true)
     navigate('.', { replace: true, state: null })   // limpia el state para no reabrir
   }, [state, navigate])
@@ -137,8 +141,8 @@ export default function Ventas() {
     { titulo: 'Ticket promedio', valor: delMes ? fmtMoneda(delMes.actual.ticket) : '—', icono: <CreditCardOutlined /> },
   ]
 
-  const abrirNueva = () => { setBorrador(null); setClienteInicial(undefined); setPosAbierto(true) }
-  const retomar = (b: Borrador) => { setBorrador(b); setClienteInicial(undefined); setPosAbierto(true) }
+  const abrirNueva = (porVoz = false) => { setBorrador(null); setClienteInicial(undefined); setConsultaId(null); setDictando(porVoz); setPosAbierto(true) }
+  const retomar = (b: Borrador) => { setConsultaId(null); setDictando(false); setBorrador(b); setClienteInicial(undefined); setPosAbierto(true) }
   const descartar = async (b: Borrador) => {
     if (!await confirmar({ titulo: 'Descartar borrador', mensaje: 'Se borrará esta venta sin finalizar.', confirmarTexto: 'Descartar' })) return
     try {
@@ -225,7 +229,8 @@ export default function Ventas() {
         <Col>
           <Space wrap>
             <Tag color="green" style={{ margin: 0, padding: '4px 12px', fontSize: 13 }}>{mes}</Tag>
-            <Button type="primary" icon={<PlusOutlined />} onClick={abrirNueva}>Nueva venta</Button>
+            <Button icon={<AudioOutlined />} onClick={() => abrirNueva(true)}>Dictar venta</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => abrirNueva()}>Nueva venta</Button>
           </Space>
         </Col>
       </Row>
@@ -314,7 +319,7 @@ export default function Ventas() {
                 emptyText: (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
                     description={hayRango ? 'No hay ventas en esas fechas' : 'Aún no hay ventas registradas'}>
-                    {!hayRango && <Button type="primary" icon={<PlusOutlined />} onClick={abrirNueva}>Nueva venta</Button>}
+                    {!hayRango && <Button type="primary" icon={<PlusOutlined />} onClick={() => abrirNueva()}>Nueva venta</Button>}
                   </Empty>
                 ),
               }} />
@@ -322,9 +327,11 @@ export default function Ventas() {
         </Panel>}
       </Space>
 
-      {posAbierto && (
+      {/* Cobrar una consulta necesita el catálogo ya cargado para armar las líneas */}
+      {posAbierto && !(consultaId && cargando) && (
         <PuntoDeVenta
           productos={productos} servicios={servicios} clienteInicialId={clienteInicial} borrador={borrador}
+          dictando={dictando} consultaId={consultaId}
           onCerrar={() => setPosAbierto(false)}
           onBorrador={async () => { setPosAbierto(false); setPestana('borrador'); toast.success('Borrador guardado'); await cargar() }}
           onRegistrada={async (venta, cliente) => {

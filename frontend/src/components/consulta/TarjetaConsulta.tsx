@@ -33,11 +33,12 @@ function Bloque({ titulo, mostrar, children }: { titulo: string; mostrar: unknow
 interface Props {
   h: Historia
   onEdit: (h: Historia) => void
-  onDelete: (h: Historia) => void
+  /** Sin esta función no hay botón: solo un veterinario puede anular. */
+  onAnular?: (h: Historia) => void
 }
 
-/** Una consulta ya guardada, de solo lectura, con sus botones de editar y eliminar. */
-export default function TarjetaConsulta({ h, onEdit, onDelete }: Props) {
+/** Una consulta ya guardada, de solo lectura, con sus botones de editar y anular. */
+export default function TarjetaConsulta({ h, onEdit, onAnular }: Props) {
   const { token } = theme.useToken()
   const fecha = fechaHoraPeru(h.fecha || h.creado_en as string)
   // Una consulta digitalizada después (o con la fecha corregida) deja ver
@@ -83,10 +84,10 @@ export default function TarjetaConsulta({ h, onEdit, onDelete }: Props) {
               <PaperClipOutlined /> {h.documentos_count}
             </Tag>
           )}
-          {/* Tamaño normal y separados: con el dedo, "Editar" y "Eliminar" pegados se confunden */}
+          {/* Tamaño normal y separados: con el dedo, "Editar" y "Anular" pegados se confunden */}
           <Flex gap={16} wrap>
             <Button size="large" onClick={() => onEdit(h)}>Editar</Button>
-            <Button size="large" danger onClick={() => onDelete(h)}>Eliminar</Button>
+            {onAnular && <Button size="large" danger onClick={() => onAnular(h)}>Anular</Button>}
           </Flex>
         </Flex>
       }

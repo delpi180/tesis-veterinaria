@@ -22,6 +22,15 @@ class HistoriaClinicaResumen(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+# Fuera de esto no es un paciente grave: es un número mal oído o mal tecleado.
+_SIGNOS = {
+    "temperatura_c": ("La temperatura", 25, 45, "°C"),
+    "peso_kg": ("El peso", 0.01, 999.99, "kg"),
+    "frecuencia_cardiaca": ("La frecuencia cardiaca", 10, 1000, "latidos por minuto"),
+    "frecuencia_respiratoria": ("La frecuencia respiratoria", 2, 400, "por minuto"),
+}
+
+
 class HistoriaClinicaCreate(BaseModel):
     """Todos los campos clínicos opcionales; paciente_id viene por la URL."""
 
@@ -105,6 +114,14 @@ class HistoriaClinicaCreate(BaseModel):
         """Antes era un número del 1 al 9 (y la IA lo sigue devolviendo así)."""
         return str(v) if isinstance(v, (int, float)) else v
 
+    @field_validator(*_SIGNOS)
+    @classmethod
+    def _signo_posible(cls, v, info):
+        nombre, minimo, maximo, unidad = _SIGNOS[info.field_name]
+        if v is not None and not minimo <= v <= maximo:
+            raise ValueError(f"{nombre} ({v:g} {unidad}) no es posible. Debe estar entre {minimo:g} y {maximo:g}")
+        return v
+
     @field_validator("fecha")
     @classmethod
     def _fecha_no_futura(cls, v: Optional[datetime]) -> Optional[datetime]:
@@ -123,10 +140,24 @@ class HistoriaClinicaCreate(BaseModel):
         return v
 
 
+class AnularHistoria(BaseModel):
+    motivo: str = Field(max_length=300)
+
+    @field_validator("motivo")
+    @classmethod
+    def _con_motivo(cls, v: str) -> str:
+        if len(v.strip()) < 5:
+            raise ValueError("Escribe por qué se anula la consulta")
+        return v.strip()
+
+
 class HistoriaClinicaOut(BaseModel):
     """Respuesta completa con todos los campos clínicos."""
     id:          int
     paciente_id: int
+    anulada_en:     Optional[datetime] = None
+    anulada_por:    Optional[str] = None
+    anulada_motivo: Optional[str] = None
     fecha:       datetime
     creado_en:   datetime
 
@@ -885,6 +916,7 @@ class InvItemPreview(BaseModel):
     codigo:       Optional[str]   = None
     accion:       str                      # 'nuevo' | 'entrada'
     stock_actual: Optional[int]   = None
+    opciones:     list[dict]      = []     # cuando lo dictado encaja con varios productos
 
 
 class InvItemAplicar(BaseModel):
@@ -923,10 +955,16 @@ def _validar_dni_telefono(dni, telefono):
     return dni, telefono
 
 
+def _clave_segura(v: Optional[str]) -> Optional[str]:
+    if v is not None and len(v) < 8:
+        raise ValueError("La contraseña debe tener al menos 8 caracteres")
+    return v
+
+
 class UsuarioCreate(BaseModel):
     usuario:        str = Field(min_length=3, max_length=50)
     nombre:         str
-    password:       str = Field(min_length=4)
+    password:       str = Field(max_length=128)
     rol:            Literal['veterinario', 'recepcionista'] = 'veterinario'
     activo:         bool = True
     dni:            Optional[str] = None
@@ -934,6 +972,8 @@ class UsuarioCreate(BaseModel):
     especialidad:   Optional[str] = None
     hora_entrada:   Optional[str] = None
     dias_laborales: Optional[str] = None
+
+    _clave = field_validator("password")(_clave_segura)
 
     @model_validator(mode='after')
     def _validar_contacto(self):
@@ -943,7 +983,7 @@ class UsuarioCreate(BaseModel):
 
 class UsuarioUpdate(BaseModel):
     nombre:         Optional[str] = None
-    password:       Optional[str] = Field(None, min_length=4)
+    password:       Optional[str] = Field(None, max_length=128)
     rol:            Optional[Literal['veterinario', 'recepcionista']] = None
     activo:         Optional[bool] = None
     dni:            Optional[str] = None
@@ -951,6 +991,8 @@ class UsuarioUpdate(BaseModel):
     especialidad:   Optional[str] = None
     hora_entrada:   Optional[str] = None
     dias_laborales: Optional[str] = None
+
+    _clave = field_validator("password")(_clave_segura)
 
     @model_validator(mode='after')
     def _validar_contacto(self):
@@ -1095,6 +1137,7 @@ class RecetaOut(BaseModel):
     items:              list[RecetaItem] = []
     veterinario_id:     Optional[int] = None
     veterinario_nombre: Optional[str] = None
+    historia_id:        Optional[int] = None
     creado_en:          datetime
     actualizado_por:    Optional[str] = None
     actualizado_en:     Optional[datetime] = None

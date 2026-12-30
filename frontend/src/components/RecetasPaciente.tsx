@@ -234,12 +234,13 @@ export default function RecetasPaciente({ pacienteId, paciente, cliente }: {
 
       {/* Lista */}
       {cargando ? <div style={{ padding: 20 }}><Skeleton active paragraph={{ rows: 3 }} /></div>
-        : recetas.length === 0 ? <Empty style={{ padding: '32px 0' }} image={Empty.PRESENTED_IMAGE_SIMPLE} description="Sin recetas registradas" />
+        : recetas.length === 0 ? <Empty style={{ padding: '32px 0' }} image={Empty.PRESENTED_IMAGE_SIMPLE} description="Sin recetas. Al guardar una consulta con medicamentos, la receta aparece aquí sola." />
           : recetas.map(r => (
             <div key={r.id} style={{ padding: '14px 16px', borderTop: `1px solid ${BRAND.border}` }}>
               <Flex justify="space-between" align="start" wrap gap={8}>
                 <div>
                   <Text strong>{fmtFecha(r.fecha)}</Text>
+                  {r.historia_id && <Tag color="green" style={{ marginLeft: 8 }}>De la consulta</Tag>}
                   {r.diagnostico && <div><Text type="secondary" style={{ fontSize: 12 }}>{r.diagnostico}</Text></div>}
                   {r.veterinario_nombre && <div><Text style={{ fontSize: 12, color: BRAND.primary }}>Dr(a). {r.veterinario_nombre}</Text></div>}
                 </div>

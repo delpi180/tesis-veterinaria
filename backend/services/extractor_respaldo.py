@@ -95,6 +95,19 @@ def _tratamientos(texto: str, catalogo: list[str]) -> list[dict]:
     return salida
 
 
+def extraer_receta_respaldo(texto: str, db=None) -> dict:
+    """Receta dictada sin IA: misma forma que `extraer_receta`."""
+    catalogo = H.catalogo_medicamentos(db)
+    items = _tratamientos(texto if re.search(r"\d", texto) else _en_cifras(texto), catalogo)
+    for item in items:
+        item["en_catalogo"] = H.coincide_con_catalogo(item["medicamento"], catalogo)
+    return {
+        "diagnostico": _tras(r"diagn[oó]stico(?: presuntivo)?", texto),
+        "indicaciones": _tras(r"indicaciones|se indica|recomiendo|se recomienda", texto),
+        "items": items, "transcripcion": texto, "latencia_ms": None,
+    }
+
+
 def extraer_historia_respaldo(texto: str, db=None, solo_volki: bool = False) -> dict:
     """Misma forma de respuesta que `extraer_historia`, sin llamar a ningún servicio."""
     t0 = time.perf_counter()

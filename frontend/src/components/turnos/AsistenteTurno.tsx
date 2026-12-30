@@ -33,6 +33,10 @@ interface Props {
   /** Día que se preselecciona en un turno nuevo (AAAA-MM-DD). */
   fechaInicial: string
   doctores: Doctor[]
+  /** Hueco tocado en el calendario (HH:MM) y doctor que se está mirando. */
+  horaInicial?: string
+  horaFinInicial?: string
+  doctorInicial?: number | null
   /** Mascota ya elegida (cuando se agenda desde su ficha). */
   paciente?: { id: number; nombre: string } | null
   onCerrar: () => void
@@ -60,11 +64,11 @@ const ESTADOS = [
   { value: 'atendida', label: 'Atendida' }, { value: 'cancelada', label: 'Cancelada' },
 ]
 
-export default function AsistenteTurno({ editCita, paciente, fechaInicial, doctores, onCerrar, onGuardado, onIrAClientes }: Props) {
+export default function AsistenteTurno({ editCita, paciente, fechaInicial, horaInicial, horaFinInicial, doctorInicial, doctores, onCerrar, onGuardado, onIrAClientes }: Props) {
   const editId = editCita?.id ?? null
   const inicio = editCita ? new Date(editCita.fecha_hora) : null
 
-  const [color, setColor] = useState(editCita?.color ?? COLORES_TURNO[0])
+  const [color, setColor] = useState<string | null>(editCita?.color ?? null)   // null = el color del doctor
   const [pacienteId, setPacienteId] = useState(editCita ? String(editCita.paciente_id) : paciente ? String(paciente.id) : '')
   const [pacLabel, setPacLabel] = useState(
     editCita ? `${editCita.paciente_nombre ?? 'Mascota'}${editCita.propietario ? ' — ' + editCita.propietario : ''}` : paciente?.nombre ?? '')
@@ -72,13 +76,14 @@ export default function AsistenteTurno({ editCita, paciente, fechaInicial, docto
   const [resultados, setResultados] = useState<OpcionPaciente[]>([])
   const [buscando, setBuscando] = useState(false)
   const [motivo, setMotivo] = useState(editCita?.motivo ?? '')
-  const [vetId, setVetId] = useState(editCita?.veterinario_id ? String(editCita.veterinario_id) : '')
+  const [vetId, setVetId] = useState(editCita ? String(editCita.veterinario_id ?? '') : String(doctorInicial ?? ''))
   const [estado, setEstado] = useState(editCita?.estado ?? 'pendiente')
   const [notas, setNotas] = useState(editCita?.notas ?? '')
   const [fecha, setFecha] = useState(inicio ? aFecha(inicio) : fechaInicial)
-  const [hora, setHora] = useState(inicio ? aHora(inicio) : '09:00')
+  const [hora, setHora] = useState(inicio ? aHora(inicio) : horaInicial ?? '09:00')
   const [horaFin, setHoraFin] = useState(
-    editCita?.fecha_fin ? aHora(new Date(editCita.fecha_fin)) : masMinutos(inicio ? aHora(inicio) : '09:00', 30))
+    editCita?.fecha_fin ? aHora(new Date(editCita.fecha_fin))
+      : horaFinInicial ?? masMinutos(inicio ? aHora(inicio) : horaInicial ?? '09:00', 30))
   const [citas, setCitas] = useState<CitaTurno[]>([])
 
   // Turnos de ESE día, para avisar de un choque de horario
@@ -137,9 +142,16 @@ export default function AsistenteTurno({ editCita, paciente, fechaInicial, docto
 
   const citasDelDoctor = citas.filter(c =>
     c.id !== editId && !!vetId && String(c.veterinario_id) === vetId && aFecha(new Date(c.fecha_hora)) === fecha)
-  const avisoChoque = vetId && fecha && hora && citasDelDoctor.some(c => aHora(new Date(c.fecha_hora)) === hora)
-    ? 'Este doctor ya tiene un turno a esa hora.' : null
-  const ocupadas = new Set(citasDelDoctor.filter(c => c.estado !== 'cancelada').map(c => aHora(new Date(c.fecha_hora))))
+    .filter(c => c.estado !== 'cancelada')
+  // Un turno ocupa todo su tramo, no solo su hora de inicio: es la misma regla del servidor
+  const cruceCon = (ini: string, fin: string) => citasDelDoctor.find(c => {
+    const desde = aHora(new Date(c.fecha_hora))
+    return desde < fin && (c.fecha_fin ? aHora(new Date(c.fecha_fin)) : masMinutos(desde, 30)) > ini
+  })
+  const cruce = fecha && hora && horaFin && estado !== 'cancelada' ? cruceCon(hora, horaFin) : undefined
+  const avisoChoque = cruce
+    ? `Este doctor ya atiende a ${cruce.paciente_nombre ?? 'otra mascota'} a las ${aHora(new Date(cruce.fecha_hora))}.` : null
+  const ocupadas = new Set(HORARIOS.filter(h => cruceCon(h, masMinutos(h, 30))))
 
   const guardar = async () => {
     if (!pacienteId) { setError('Elige la mascota.'); return }
@@ -183,17 +195,6 @@ export default function AsistenteTurno({ editCita, paciente, fechaInicial, docto
       okButtonProps={{ disabled: !!avisoChoque }}
     >
       <Flex vertical gap={14} style={{ paddingTop: 8 }}>
-        <Flex vertical gap={6}>
-          <Typography.Text strong>Color</Typography.Text>
-          <Flex gap={8} wrap>
-            {COLORES_TURNO.map(c => (
-              <Button key={c} shape="circle" size="small" aria-label={`Color ${c}`} aria-pressed={color === c}
-                icon={color === c ? <CheckOutlined /> : null} onClick={() => setColor(c)}
-                style={{ background: c, borderColor: c, color: '#fff' }} />
-            ))}
-          </Flex>
-        </Flex>
-
         <Flex vertical gap={6}>
           <Typography.Text strong>Paciente *</Typography.Text>
             {pacienteId ? (
@@ -290,6 +291,18 @@ export default function AsistenteTurno({ editCita, paciente, fechaInicial, docto
         <Flex vertical gap={6}>
           <label htmlFor="turno-notas"><Typography.Text strong>Notas</Typography.Text></label>
           <Input.TextArea id="turno-notas" rows={2} placeholder="Observaciones opcionales…" value={notas} onChange={e => setNotas(e.target.value)} />
+        </Flex>
+
+        <Flex vertical gap={6}>
+          <Typography.Text strong>Color</Typography.Text>
+          <Flex gap={8} wrap align="center">
+            <Tag.CheckableTag checked={!color} onChange={() => setColor(null)}>Del doctor</Tag.CheckableTag>
+            {COLORES_TURNO.map(c => (
+              <Button key={c} shape="circle" size="small" aria-label={`Color ${c}`} aria-pressed={color === c}
+                icon={color === c ? <CheckOutlined /> : null} onClick={() => setColor(c)}
+                style={{ background: c, borderColor: c, color: '#fff' }} />
+            ))}
+          </Flex>
         </Flex>
 
         {avisoHorario && <Alert type="warning" showIcon title={avisoHorario} />}

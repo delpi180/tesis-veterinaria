@@ -173,6 +173,7 @@ def sembrar(url: str) -> None:
         Usuario, Venta, VentaItem,
     )
     from core.tiempo import PERU_TZ, hoy_peru
+    from services.recetas import contenido
     from services.tratamientos import sincronizar_desde_historia
 
     def momento(dia, hora, minuto=0):
@@ -330,9 +331,9 @@ def sembrar(url: str) -> None:
             sincronizar_desde_historia(db, h)
             if h.fecha < pac.creado_en:
                 pac.creado_en = h.fecha      # nadie es atendido antes de estar registrado
-            if items and random.random() < .6:
+            if items:      # igual que al guardar una consulta de verdad
                 db.add(Receta(paciente_id=pac.id, veterinario_id=vet.id, firmado_por=vet.nombre,
-                              fecha=dia, diagnostico=diagnostico, indicaciones=indicaciones, items=items))
+                              historia_id=h.id, **contenido(h)))
             return h
 
         def vacunar(pac, dias_atras, nombre, vet, **extra):

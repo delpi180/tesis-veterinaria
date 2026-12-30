@@ -314,18 +314,67 @@ h1, h2 {
    Las mismas medidas de Volki que `.tabla-pildoras` (core/medidas.ts): cabecera de
    35 px, fila de 49 px, letra de 14 px y bloque de esquinas de 16 px. Van con
    !important porque cada tabla trae sus propias clases de relleno y tamaño. */
-main table { border-collapse: collapse; font-size: 14px !important; }
-main table thead th {
+main table:not(.fc *) { border-collapse: collapse; font-size: 14px !important; }
+main table:not(.fc *) thead th {
   height: 35px; padding: 8px 16px 0 8px !important;
   font-size: 14px !important; font-weight: 500 !important; vertical-align: middle;
 }
-main table thead th:first-child { padding-left: 24px !important; }
-main table tbody td {
+main table:not(.fc *) thead th:first-child { padding-left: 24px !important; }
+main table:not(.fc *) tbody td {
   height: 49px; padding: 0 16px 0 8px !important;
   font-size: 14px !important; vertical-align: middle;
 }
-main table tbody td:first-child { padding-left: 24px !important; }
-main div:has(> table) { border-radius: 16px; overflow: hidden; }
+main table:not(.fc *) tbody td:first-child { padding-left: 24px !important; }
+main div:has(> table):not(.fc, .fc *) { border-radius: 16px; overflow: hidden; }
 
 /* Productos o filas desactivadas: se ven atenuadas pero legibles. */
 .fila-inactiva td { opacity: 0.55; }
+
+/* ── Calendario de turnos (FullCalendar) ─────────────────────────────────────
+   `--turno` es el color del doctor, o el que se eligió para ese turno. */
+.fc {
+  --fc-border-color: var(--color-brand-border, #e4dfd5);
+  --fc-today-bg-color: color-mix(in srgb, #2e6d5a 6%, white);
+  --fc-now-indicator-color: #c8623f;
+  --fc-non-business-color: rgba(31, 42, 37, 0.035);
+  --fc-highlight-color: color-mix(in srgb, #2e6d5a 18%, transparent);
+  --fc-list-event-hover-bg-color: #faf8f3;
+  --fc-small-font-size: 12px;
+  font-size: 13px;
+}
+.fc a { color: inherit; text-decoration: none; }
+.fc .fc-col-header-cell-cushion { padding: 8px 4px; font-weight: 500; text-transform: capitalize; }
+.fc .fc-day-today .fc-col-header-cell-cushion,
+.fc .fc-day-today .fc-daygrid-day-number { color: #2e6d5a; font-weight: 700; }
+.fc .fc-daygrid-day-number { padding: 6px 8px; }
+.fc .fc-timegrid-slot { height: 36px; cursor: pointer; }
+.fc .fc-daygrid-day { cursor: pointer; }
+.fc .fc-timegrid-slot-label { color: #56655d; font-size: 12px; }
+.fc .fc-event { border: 0; background: none; box-shadow: none; cursor: pointer; }
+.fc .fc-event:focus-visible { outline: 2px solid #2e6d5a; outline-offset: 1px; }
+.fc .fc-event-main { color: inherit; padding: 0; height: 100%; }
+.fc .fc-list-day-text, .fc .fc-list-day-side-text { font-weight: 600; text-transform: capitalize; }
+.fc .fc-list-event td { padding: 10px 14px; }
+.fc .fc-list-event-dot { border-color: var(--turno, #2e6d5a); }
+.fc .fc-popover { z-index: 900; border-radius: 10px; overflow: hidden; }
+.turno {
+  height: 100%; overflow: hidden; padding: 2px 6px; border-radius: 6px; line-height: 1.3; font-size: 12px;
+  background: color-mix(in srgb, var(--turno) 16%, white); border-left: 3px solid var(--turno); color: #1f2a25;
+  transition: background .15s;
+}
+.fc-event:hover .turno { background: color-mix(in srgb, var(--turno) 28%, white); }
+.turno b { font-weight: 600; }
+.turno > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turno.pendiente { border-left-style: dashed; }
+.turno.atendida { opacity: .62; }
+.turno.cancelada { opacity: .5; text-decoration: line-through; }
+.fc-list-event .turno { background: none !important; border: 0; padding: 0; font-size: 14px; opacity: 1; }
+.tarjeta-calendario { overflow: hidden; }
+@media (max-width: 767px) {
+  /* En 40 px de columna solo cabe el nombre: la hora ya está a la izquierda */
+  .fc-timeGridWeek-view .turno { padding: 2px; font-size: 11px; }
+  .fc-timeGridWeek-view .turno .hora, .fc-timeGridWeek-view .turno > div + div,
+  .fc-dayGridMonth-view .turno .hora { display: none; }
+  .fc-dayGridMonth-view .turno { padding: 1px 2px; font-size: 11px; }
+  .fc .fc-timegrid-slot { height: 38px; }   /* se toca con el dedo */
+}

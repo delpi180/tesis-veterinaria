@@ -34,6 +34,8 @@ export interface LineaVenta {
   key: string; tipo: 'producto' | 'servicio'; id: number; nombre: string
   precio: number | ''; cantidad: number; descuento: number; precio_variable: boolean
   stock: number | null; iva: number; paciente_id?: number
+  /** Solo en líneas dictadas con duda: los artículos entre los que hay que elegir. */
+  opciones?: { tipo: 'producto' | 'servicio'; id: number; nombre: string }[]
 }
 
 export interface Borrador {

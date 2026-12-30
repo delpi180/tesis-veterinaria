@@ -9,8 +9,9 @@ import {
   Alert, Button, Empty, Flex, Grid, InputNumber, Modal, Segmented, Select, Switch, Table, Typography,
 } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { CloseOutlined, FileTextOutlined, PlusOutlined, SaveOutlined, SearchOutlined } from '@ant-design/icons'
+import { AudioOutlined, CloseOutlined, FileTextOutlined, PlusOutlined, SaveOutlined, SearchOutlined } from '@ant-design/icons'
 import { api } from '../../services/api'
+import CampoDictado from '../CampoDictado'
 import { aCentimos, calcularTotales } from '../../utils/dinero'
 import {
   METODOS_PAGO, fmtMoneda, mensajeDe, type Borrador, type ClienteInfo, type LineaVenta, type Venta,
@@ -24,15 +25,29 @@ interface Mascota { id: number; nombre: string }
 interface ClienteBusqueda { id: number; nombre: string; dni?: string | null; telefono?: string | null }
 
 const etiquetaCliente = (c: { nombre: string; dni?: string | null }) => `${c.nombre}${c.dni ? ` (${c.dni})` : ''}`
+/** Lo que propone el servidor a partir de un dictado o de una consulta. */
+interface Opcion { tipo: 'producto' | 'servicio'; id: number; nombre: string }
+interface Propuesta extends Opcion { cantidad: number; monto?: number | null; opciones?: Opcion[] }
+interface Titular { cliente_id: number; nombre: string; dni?: string | null; paciente_id?: number | null; mascota?: string | null }
+interface Dictado {
+  lineas: Propuesta[]; sin_encontrar: string[]; metodo_pago: string | null; descuento_pct: number | null; titulares: Titular[]
+}
+let serie = 0
+const EJEMPLO = 'Cuenta de Rocco: una consulta general y dos amoxicilinas, paga con Yape'
+
 const totalLinea = (l: LineaVenta) => calcularTotales([l]).total
 
-export default function PuntoDeVenta({ productos, servicios, clienteInicialId, borrador, onCerrar, onRegistrada, onBorrador }: {
+export default function PuntoDeVenta({ productos, servicios, clienteInicialId, borrador, dictando = false, consultaId, onCerrar, onRegistrada, onBorrador }: {
   productos: ProductoVenta[]
   servicios: ServicioVenta[]
   clienteInicialId?: string
   /** Venta a medio armar que se está retomando. */
   borrador?: Borrador | null
   onCerrar: () => void
+  /** Abrir ya con el cuadro de dictado a la vista. */
+  dictando?: boolean
+  /** Consulta que se está cobrando: el servidor propone el servicio y los productos. */
+  consultaId?: number | null
   onRegistrada: (venta: Venta, cliente: ClienteInfo | null) => Promise<void>
   onBorrador: () => Promise<void>
 }) {
@@ -136,6 +151,82 @@ export default function PuntoDeVenta({ productos, servicios, clienteInicialId, b
     }])
     setElegido(null); setCantidad(1); setDescLinea(0); setError(null)
   }
+  // ── Líneas propuestas (dictado o consulta): el precio y el stock son los del catálogo
+  const lineaDe = (p: Propuesta, paciente?: number): LineaVenta | null => {
+    const prod = p.tipo === 'producto' ? productos.find(x => x.id === p.id) : undefined
+    const serv = p.tipo === 'servicio' ? servicios.find(x => x.id === p.id) : undefined
+    const art = prod ?? serv
+    if (!art) return null
+    return {
+      key: `${p.tipo}-${p.id}-${++serie}`, tipo: p.tipo, id: p.id, nombre: art.nombre, descuento: 0,
+      cantidad: prod ? Math.max(1, Math.min(p.cantidad, prod.stock)) : p.cantidad,
+      precio: serv?.precio_variable ? (p.monto ?? '') : Number(art.precio), precio_variable: !!serv?.precio_variable,
+      stock: prod?.stock ?? null, iva: art.iva_pct ?? 0, paciente_id: paciente, opciones: p.opciones,
+    }
+  }
+
+  const [porVoz, setPorVoz] = useState(dictando)
+  const [dictado, setDictado] = useState('')
+  const [armando, setArmando] = useState(false)
+  const [avisos, setAvisos] = useState<string[]>([])
+  const [titulares, setTitulares] = useState<Titular[]>([])
+
+  const ponerTitular = (t: Titular) => {
+    setModo('cliente'); setCliente({ id: t.cliente_id, nombre: t.nombre, dni: t.dni }); cargarMascotas(t.cliente_id); setTitulares([])
+    if (t.paciente_id) setLineas(ls => ls.map(l => ({ ...l, paciente_id: l.paciente_id ?? t.paciente_id ?? undefined })))
+  }
+
+  const interpretar = async (texto = dictado) => {
+    if (!texto.trim()) { setError('Dicta o escribe qué se va a cobrar.'); return }
+    setArmando(true); setError(null)
+    try {
+      const r: Dictado = await api.post('/api/ventas/interpretar', { texto })
+      const uno = r.titulares.length === 1 ? r.titulares[0] : null
+      const nuevas: LineaVenta[] = []
+      const notas = r.sin_encontrar.map(x => `No encontré «${x}» en el catálogo.`)
+      for (const p of r.lineas) {
+        const l = lineaDe(p, uno?.paciente_id ?? undefined)
+        if (!l) continue
+        const pedido = p.cantidad + (l.tipo === 'producto' ? enCarrito('producto', l.id) + nuevas.filter(n => n.tipo === 'producto' && n.id === l.id).reduce((s, n) => s + n.cantidad, 0) : 0)
+        if (l.stock != null && pedido > l.stock) {
+          notas.push(l.stock > 0 ? `De «${l.nombre}» solo quedan ${l.stock}.` : `«${l.nombre}» no tiene stock.`)
+          if (pedido - p.cantidad >= l.stock) continue
+          l.cantidad = l.stock - (pedido - p.cantidad)
+        }
+        nuevas.push(l)
+      }
+      if (nuevas.length) setLineas(ls => [...ls, ...nuevas])
+      else if (!notas.length) notas.push('No reconocí ningún producto o servicio. Prueba con el nombre tal como está en el catálogo.')
+      setAvisos(notas)
+      if (r.metodo_pago) setMetodoPago(r.metodo_pago)
+      if (r.descuento_pct) setDescuento(r.descuento_pct)
+      if (uno) ponerTitular(uno)
+      else if (r.titulares.length) setTitulares(r.titulares)
+      else if (!cliente && !lineas.length) setModo('anonima')
+      if (nuevas.length) setDictado('')
+    } catch (e) { setError(mensajeDe(e)) } finally { setArmando(false) }
+  }
+
+  // Cobrar una consulta: llega con todo puesto
+  useEffect(() => {
+    if (!consultaId) return
+    api.get(`/api/ventas/desde-consulta/${consultaId}`)
+      .then((r: { cliente_id: number | null; paciente_id: number; lineas: Propuesta[]; avisos: string[] }) => {
+        setLineas(r.lineas.map(p => lineaDe(p, r.paciente_id)).filter((l): l is LineaVenta => !!l))
+        setAvisos(r.avisos)
+      })
+      .catch(() => setError('No se pudo traer lo de la consulta. Agrega los ítems a mano.'))
+    // Solo al abrir: después manda lo que la persona cambie
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consultaId])
+
+  // Lo dictado encajaba con varios: cambia el ítem conservando cantidad y paciente
+  const elegirOpcion = (l: LineaVenta, valor: string) => {
+    const o = l.opciones?.find(x => `${x.tipo}-${x.id}` === valor)
+    const n = o && lineaDe({ ...o, cantidad: l.cantidad, opciones: l.opciones }, l.paciente_id)
+    if (n) setLineas(ls => ls.map(x => (x.key === l.key ? { ...n, key: l.key } : x)))
+  }
+
   const cambiar = (key: string, cambios: Partial<LineaVenta>) =>
     setLineas(ls => ls.map(l => (l.key === key ? { ...l, ...cambios } : l)))
 
@@ -197,7 +288,13 @@ export default function PuntoDeVenta({ productos, servicios, clienteInicialId, b
           onChange={(v?: number) => cambiar(l.key, { paciente_id: v })} />
       ),
     },
-    { title: 'Ítem', dataIndex: 'nombre' },
+    {
+      title: 'Ítem', key: 'nombre',
+      render: (_, l) => (l.opciones?.length
+        ? <Select size="small" status="warning" style={{ minWidth: 200 }} aria-label="¿Cuál de estos?" value={`${l.tipo}-${l.id}`}
+          onChange={v => elegirOpcion(l, v)} options={l.opciones.map(o => ({ value: `${o.tipo}-${o.id}`, label: o.nombre }))} />
+        : l.nombre),
+    },
     {
       title: 'Cantidad', key: 'cant',
       render: (_, l) => numero(l.cantidad, v => cambiar(l.key, { cantidad: v || 1 }), `Cantidad de ${l.nombre}`,
@@ -241,6 +338,26 @@ export default function PuntoDeVenta({ productos, servicios, clienteInicialId, b
         </Button>,
       ]}>
       <Flex vertical gap={14} style={{ paddingTop: 8 }}>
+        {porVoz ? (
+          <CampoDictado valor={dictado} onCambio={setDictado} onDictado={interpretar} ocupado={armando}
+            etiqueta="Dictar la cuenta" placeholder={`Ej: ${EJEMPLO}`}>
+            <Button type="primary" loading={armando} onClick={() => interpretar()}>Armar la cuenta</Button>
+          </CampoDictado>
+        ) : (
+          <Button icon={<AudioOutlined />} style={{ alignSelf: 'flex-start' }} onClick={() => setPorVoz(true)}>Dictar la cuenta</Button>
+        )}
+        {avisos.length > 0 && <Alert type="warning" showIcon closable onClose={() => setAvisos([])} title={avisos.join(' ')} />}
+        {titulares.length > 0 && (
+          <Alert type="info" showIcon title="¿De quién es la cuenta?" description={
+            <Flex gap={6} wrap style={{ marginTop: 4 }}>
+              {titulares.map(t => (
+                <Button key={`${t.cliente_id}-${t.paciente_id ?? 0}`} size="small" onClick={() => ponerTitular(t)}>
+                  {t.mascota ? `${t.mascota} — ${t.nombre}` : etiquetaCliente(t)}
+                </Button>
+              ))}
+            </Flex>} />
+        )}
+
         <Flex gap={12} wrap align="center">
           <Segmented<'anonima' | 'cliente'> value={modo} onChange={cambiarModo}
             options={[{ value: 'anonima', label: 'Venta anónima' }, { value: 'cliente', label: 'Asociar cliente' }]} />

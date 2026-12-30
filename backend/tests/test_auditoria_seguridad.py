@@ -126,5 +126,5 @@ def _limpiar_usuario(usuario: str) -> None:
 
 
 def _invalidar_cache_cuentas() -> None:
-    import main
-    main._CACHE_CUENTAS.clear()
+    from core import cuentas
+    cuentas.olvidar()

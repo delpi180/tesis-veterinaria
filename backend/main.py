@@ -24,11 +24,12 @@ from routers import (
 )
 from core import ratelimit, metricas_sistema
 from core.config import settings
+from core.cuentas import sesion_vigente
 from core.security import verificar_token, hash_password
 from services.transcription import transcribe_audio
 from services import uso_ia
 from services.historia_extractor import extraer_historia
-from services.extractor_respaldo import extraer_historia_respaldo
+from services.extractor_respaldo import extraer_historia_respaldo, extraer_receta_respaldo
 from services.receta_extractor import extraer_receta
 from services.soap_processor import process_soap  # léxico, para comparativa de tesis
 
@@ -89,6 +90,18 @@ def _es_ruta_clinica(path: str) -> bool:
     )
 
 
+def _es_ruta_admin(metodo: str, path: str) -> bool:
+    """El dinero y el catálogo los maneja recepción.
+
+    El veterinario lee productos y servicios porque los usa al recetar, pero no cambia
+    precios ni stock. Las pantallas ya se lo ocultaban; esto es lo que de verdad lo impide.
+    """
+    if path.startswith(("/api/ventas", "/api/inventario", "/api/dashboard/cierre-caja",
+                        "/api/dashboard/reportes", "/api/dashboard/resumen")):
+        return True
+    return metodo != "GET" and path.startswith(("/api/productos", "/api/servicios"))
+
+
 # ── Bitácora de actividad (auditoría) ────────────────────────────────────────
 
 _ACCIONES = {
@@ -103,6 +116,7 @@ _ACCIONES = {
     ("DELETE", "/api/pacientes/{id}"): "Eliminó una mascota",
     ("POST", "/api/pacientes/{id}/historias"): "Registró una historia clínica",
     ("PUT", "/api/pacientes/{id}/historias/{id}"): "Editó una historia clínica",
+    ("POST", "/api/pacientes/{id}/historias/{id}/anular"): "Anuló una historia clínica",
     ("POST", "/api/pacientes/{id}/recetas"): "Emitió una receta",
     ("PUT", "/api/pacientes/{id}/recetas/{id}"): "Editó una receta",
     ("DELETE", "/api/pacientes/{id}/recetas/{id}"): "Eliminó una receta",
@@ -136,42 +150,6 @@ def _describir_accion(metodo: str, path: str) -> str:
 
 # ── Vigencia de la cuenta ────────────────────────────────────────────────────
 #
-# Comprobar en la BD si el usuario sigue activo en CADA petición sería una
-# consulta extra por request. Se cachea el resultado unos segundos: así
-# desactivar a alguien le corta el acceso en ~30 s (antes: hasta 12 h, lo que
-# durara su token) sin castigar el rendimiento. Sin Redis ni servicios pagos.
-_CACHE_CUENTAS: dict[str, tuple[float, bool]] = {}
-_CACHE_TTL_SEG = 30
-
-
-def _cuenta_habilitada(usuario: str) -> bool:
-    ahora = time.time()
-    entrada = _CACHE_CUENTAS.get(usuario)
-    if entrada and (ahora - entrada[0]) < _CACHE_TTL_SEG:
-        return entrada[1]
-
-    db = None
-    try:
-        db = SessionLocal()
-        activo = (
-            db.query(models.Usuario.activo)
-            .filter(models.Usuario.usuario == usuario)
-            .scalar()
-        )
-        habilitada = bool(activo)
-    except Exception as e:
-        # Si la BD falla, no dejamos a todo el mundo fuera por un blip: se
-        # confía en la firma del token (que ya se validó) y se registra.
-        logger.warning("No se pudo verificar la cuenta '%s': %s", usuario, e)
-        return True
-    finally:
-        if db is not None:
-            db.close()
-
-    _CACHE_CUENTAS[usuario] = (ahora, habilitada)
-    return habilitada
-
-
 def _registrar_actividad(usuario, rol, metodo, ruta, estado, detalle=None):
     """Guarda una entrada en la bitácora (no rompe la petición si falla)."""
     db = None
@@ -221,10 +199,10 @@ async def auth_middleware(request: Request, call_next):
         # existiendo y activa: al desactivar a alguien (p. ej. personal que ya
         # no trabaja aquí) su sesión debe cortarse de inmediato, no seguir
         # abierta hasta que el token expire por su cuenta.
-        if not _cuenta_habilitada(sesion["usuario"]):
+        if not sesion_vigente(sesion["usuario"], sesion["huella"]):
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Tu cuenta fue desactivada. Contacta a la administradora."},
+                content={"detail": "Tu sesión ya no es válida: la cuenta se desactivó o cambió de contraseña."},
             )
         # Control de rol: la recepcionista puede leer la ficha completa del
         # paciente y llenar historias clínicas; emitir recetas no (ver
@@ -239,6 +217,11 @@ async def auth_middleware(request: Request, call_next):
             return JSONResponse(
                 status_code=403,
                 content={"detail": "Acceso restringido al personal veterinario."},
+            )
+        if sesion["rol"] != "recepcionista" and _es_ruta_admin(request.method, path):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Acción reservada a la administradora (recepcionista)."},
             )
         request.state.usuario = sesion["usuario"]
         request.state.rol = sesion["rol"]
@@ -750,7 +733,13 @@ def procesar_receta_endpoint(body: ProcesarRecetaRequest, request: Request):
     db_cat = SessionLocal()
     try:
         _cupo_ia(db_cat)
-        resultado = extraer_receta(body.texto, db=db_cat)
+        try:
+            resultado = extraer_receta(body.texto, db=db_cat)
+        except Exception as e:
+            if not settings.ia_respaldo or settings.modulos_tesis:
+                raise
+            logger.warning("La IA no respondió; la receta se lee con reglas: %s", e)
+            resultado = extraer_receta_respaldo(body.texto, db=db_cat)
     except HTTPException:
         raise
     except Exception as e:

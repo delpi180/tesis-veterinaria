@@ -3,7 +3,7 @@ import { Alert, Button, Card, Col, Empty, Flex, Input, Row, Select, Skeleton, Sp
 import type { TableColumnsType } from 'antd'
 import {
   CalendarOutlined, DeleteOutlined, DollarOutlined, DownloadOutlined, EditOutlined, InboxOutlined,
-  PlusOutlined, SearchOutlined, ShoppingCartOutlined, SwapOutlined, ThunderboltOutlined, WarningOutlined,
+  PlusOutlined, SearchOutlined, ShoppingCartOutlined, SwapOutlined, AudioOutlined, WarningOutlined,
 } from '@ant-design/icons'
 import { api } from '../services/api'
 import { useToast } from '../components/Toast'
@@ -208,7 +208,7 @@ export default function Inventario() {
         <Col>
           <Space wrap>
             <Button icon={<DownloadOutlined />} onClick={exportar}>Excel</Button>
-            <Button icon={<ThunderboltOutlined />} onClick={() => setEntradaIA(true)}>Entrada por voz o texto</Button>
+            <Button icon={<AudioOutlined />} onClick={() => setEntradaIA(true)}>Dictar mercadería</Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={abrirNuevo}>Nuevo producto</Button>
           </Space>
         </Col>
@@ -289,7 +289,7 @@ export default function Inventario() {
                 description="Aún no hay productos en el inventario. Cárgalos uno por uno, o dicta la lista completa de una vez.">
                 <Space wrap>
                   <Button type="primary" icon={<PlusOutlined />} onClick={abrirNuevo}>Nuevo producto</Button>
-                  <Button icon={<ThunderboltOutlined />} onClick={() => setEntradaIA(true)}>Entrada por voz o texto</Button>
+                  <Button icon={<AudioOutlined />} onClick={() => setEntradaIA(true)}>Dictar mercadería</Button>
                 </Space>
               </Empty>
             ) : (

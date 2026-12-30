@@ -11,6 +11,7 @@ export interface ItemReceta {
   en_catalogo?: boolean
 }
 export interface Receta {
+  historia_id?: number | null
   id: number; fecha: string; diagnostico?: string | null; indicaciones?: string | null; items?: ItemReceta[]
   veterinario_nombre?: string | null; actualizado_por?: string | null; actualizado_en?: string | null
 }

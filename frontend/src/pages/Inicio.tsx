@@ -1,7 +1,7 @@
 import dayjs from 'dayjs'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Alert, Button, Card, Col, Empty, Row, Skeleton, Space, Statistic, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Card, Col, Empty, Grid, Row, Skeleton, Space, Statistic, Tag, Tooltip, Typography } from 'antd'
 import {
   CheckOutlined, MedicineBoxOutlined, PlusOutlined, RightOutlined, WarningOutlined,
   WhatsAppOutlined, InboxOutlined, ExperimentOutlined, TeamOutlined,
@@ -16,6 +16,10 @@ const { Title, Text, Paragraph } = Typography
 
 // El gráfico (G2) pesa >800 KB: se descarga aparte, sin retrasar el resto de la pantalla.
 const GraficoSemana = lazy(() => import('../components/GraficoSemana'))
+
+// Turnos de hoy a la vista; el resto, en la agenda. Una fila cortada a la mitad parece un error.
+const MAX_TURNOS = 5
+const MAX_VACUNAS = 4
 
 // ── Forma de lo que devuelve /api/dashboard/resumen ─────────────────────────
 interface Cita {
@@ -119,6 +123,8 @@ export default function Inicio() {
   const usuario = (getNombre() || getUsuario() || 'Veterinario').split(' ')[0]
 
   const citasHoy = data?.citas_hoy ?? []
+  // En pantalla ancha el gráfico acompaña el alto de la lista de turnos, sin dejar un hueco debajo
+  const altoGrafico = Grid.useBreakpoint().lg && citasHoy.length >= MAX_TURNOS ? 380 : 220
   const citasPendientes = citasHoy.filter(c => c.estado !== 'cancelada' && c.estado !== 'atendida')
   const semana = (data?.consultas_semana ?? []).map((d, i) => ({ ...d, hoy: i === HOY_IDX }))
   const totalSemana = semana.reduce((s, d) => s + d.consultas, 0)
@@ -227,7 +233,7 @@ export default function Inicio() {
             <div style={{ padding: '8px 20px 16px', borderTop: `1px solid ${BRAND.border}` }}>
               {cargando ? <Skeleton.Node active style={{ width: '100%', height: 220 }}>{' '}</Skeleton.Node> : (
                 <Suspense fallback={<Skeleton.Node active style={{ width: '100%', height: 220 }}>{' '}</Skeleton.Node>}>
-                <GraficoSemana datos={semana} />
+                <GraficoSemana datos={semana} alto={altoGrafico} />
                 </Suspense>
               )}
               <Space size={16} style={{ justifyContent: 'center', width: '100%', fontSize: 13 }}>
@@ -244,10 +250,10 @@ export default function Inicio() {
             titulo="Turnos de hoy"
             accion={<Button type="link" size="small" onClick={() => navigate('/turnos')}>Ver todos <RightOutlined /></Button>}
           >
-            <div className="scroll-fino" style={{ maxHeight: 300, overflowY: 'auto' }}>
+            <div>
               {cargando ? <div style={{ padding: 20 }}><Skeleton active paragraph={{ rows: 3 }} /></div>
                 : citasHoy.length === 0 ? <Empty style={{ padding: 24 }} image={Empty.PRESENTED_IMAGE_SIMPLE} description="Sin turnos para hoy" />
-                : citasHoy.map(c => (
+                : citasHoy.slice(0, MAX_TURNOS).map(c => (
                   <Fila key={c.id} onClick={c.cliente_id ? () => navigate(`/clientes/${c.cliente_id}`) : undefined}>
                     <Text strong style={{ color: BRAND.primary, width: 52, flexShrink: 0 }}>{fmtHora(c.fecha_hora)}</Text>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -260,6 +266,11 @@ export default function Inicio() {
                     <Tag color={COLOR_ESTADO[c.estado] ?? 'default'} style={{ marginInlineEnd: 0 }}>{etiquetaEstado(c.estado)}</Tag>
                   </Fila>
                 ))}
+              {!cargando && citasHoy.length > MAX_TURNOS && (
+                <Button type="link" block onClick={() => navigate('/turnos')}>
+                  {citasHoy.length - MAX_TURNOS === 1 ? 'Ver 1 turno más' : `Ver ${citasHoy.length - MAX_TURNOS} turnos más`}
+                </Button>
+              )}
             </div>
           </Panel>
         </Col>
@@ -267,10 +278,10 @@ export default function Inicio() {
         {/* Vacunas por recordar */}
         <Col xs={24} lg={12}>
           <Panel titulo="Vacunas por recordar" icono={<ExperimentOutlined />} accion={<Tag>{vacunas.length}</Tag>}>
-            <div className="scroll-fino" style={{ maxHeight: 320, overflowY: 'auto' }}>
+            <div>
               {cargando ? <div style={{ padding: 20 }}><Skeleton active paragraph={{ rows: 3 }} /></div>
                 : vacunas.length === 0 ? <Empty style={{ padding: 24 }} image={Empty.PRESENTED_IMAGE_SIMPLE} description="Sin vacunas con próxima dosis registrada" />
-                : vacunas.map((v, i) => (
+                : vacunas.slice(0, MAX_VACUNAS).map((v, i) => (
                   <Fila key={i}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <Space size={8}>
@@ -303,6 +314,9 @@ export default function Inicio() {
                     </Space>
                   </Fila>
                 ))}
+              {!cargando && vacunas.length > MAX_VACUNAS && (
+                <Button type="link" block onClick={() => navigate('/recordatorios')}>Ver todas en Recordatorios</Button>
+              )}
             </div>
           </Panel>
         </Col>

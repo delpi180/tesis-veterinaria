@@ -59,6 +59,15 @@ def doctor(client):
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
+def borrar_mascota(paciente_id: int) -> None:
+    """Limpieza de pruebas. El sistema ya no deja borrar una mascota con expediente."""
+    with SessionLocal() as db:
+        for tabla in ("recetas", "tratamientos", "documentos_paciente", "registros_clinicos", "citas", "historias_clinicas"):
+            db.execute(text(f"DELETE FROM {tabla} WHERE paciente_id = :p"), {"p": paciente_id})
+        db.execute(text("DELETE FROM pacientes WHERE id = :p"), {"p": paciente_id})
+        db.commit()
+
+
 # ── Barrido final de artefactos de prueba ────────────────────────────────────
 #
 # Cada prueba limpia lo suyo en un `finally`, pero eso falla justo cuando más

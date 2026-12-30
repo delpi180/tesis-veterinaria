@@ -7,6 +7,7 @@ petición ANTES de llamar al modelo).
     cd backend
     python -m pytest tests/test_recetas.py -v
 """
+from tests.conftest import borrar_mascota
 from sqlalchemy import text
 
 from database import SessionLocal
@@ -21,7 +22,7 @@ def _crear_paciente(client, admin, sufijo, dni):
 
 
 def _borrar(client, admin, cli, pac):
-    client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+    borrar_mascota(pac['id'])
     db = SessionLocal()
     db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
     db.commit(); db.close()

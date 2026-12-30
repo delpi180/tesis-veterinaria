@@ -149,12 +149,12 @@ export default function FormularioVolki({
         </Col>
         <Col xs={12} md={12} xxl={8}>
           <Campo label="Temperatura (°C)" hl={hl.temperatura_c}>
-            <EntradaNumero value={form.temperatura_c} onChange={v => set('temperatura_c', v)} placeholder="38.5" hl={hl.temperatura_c} />
+            <EntradaNumero value={form.temperatura_c} onChange={v => set('temperatura_c', v)} placeholder="38.5" min={25} max={45} hl={hl.temperatura_c} />
           </Campo>
         </Col>
         <Col xs={12} md={12} xxl={8}>
           <Campo label="Peso (kg)" hl={hl.peso_kg}>
-            <EntradaNumero value={form.peso_kg} onChange={v => set('peso_kg', v)} placeholder="5.0" hl={hl.peso_kg} />
+            <EntradaNumero value={form.peso_kg} onChange={v => set('peso_kg', v)} placeholder="5.0" min={0.01} max={999.99} hl={hl.peso_kg} />
           </Campo>
         </Col>
         <Col xs={12} md={12} xxl={8}>

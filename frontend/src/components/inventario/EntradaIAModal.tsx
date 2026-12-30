@@ -1,16 +1,14 @@
 import { useState } from 'react'
 import { Alert, Button, Empty, Flex, Input, InputNumber, Modal, Select, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { AudioOutlined, DeleteOutlined, PauseCircleOutlined, ThunderboltOutlined } from '@ant-design/icons'
-import { api, authHeaders } from '../../services/api'
-import { useAudioRecorder } from '../../hooks/useAudioRecorder'
+import { DeleteOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { api } from '../../services/api'
+import CampoDictado from '../CampoDictado'
 import { useToast } from '../Toast'
 import { ESTADO } from '@src/core/color'
 import { OPCIONES_CATEGORIA, mensajeDe } from './tipos'
 
 const { Text, Paragraph } = Typography
-
-const BASE_URL = import.meta.env.VITE_API_URL ?? ''
 
 const EJEMPLO_INV = 'Llegaron veinte cajas de amoxicilina a tres soles cada una, diez pipetas de Bravecto a ochenta soles, y agrega un producto nuevo: alimento Royal Canin de tres kilos, comida, a sesenta y cinco soles, cinco bolsas.'
 
@@ -24,6 +22,9 @@ interface ItemIA {
   accion: 'nuevo' | 'reponer' | string
   codigo?: string | null
   stock_actual?: number | null
+  /** Lo dictado encaja con varios productos: hay que elegir cuál. */
+  elegido?: boolean
+  opciones?: { id: number; nombre: string; codigo?: string | null; stock: number }[]
 }
 
 /** Entrada de mercadería dictada o escrita: la IA arma la lista, la persona la revisa y confirma. */
@@ -33,41 +34,30 @@ export default function EntradaIAModal({ onCerrar, onAplicado }: { onCerrar: () 
   const [items, setItems] = useState<ItemIA[] | null>(null)   // null = aún no interpretado
   const [cargando, setCargando] = useState(false)
   const [aplicando, setAplicando] = useState(false)
-  const { isRecording, seconds, micError, start, stop } = useAudioRecorder()
 
-  const interpretarTexto = async () => {
-    if (!texto.trim()) { toast.error('Escribe o dicta qué llegó.'); return }
+  const interpretar = async (dicho = texto) => {
+    if (!dicho.trim()) { toast.error('Escribe o dicta qué llegó.'); return }
     setCargando(true)
     try {
-      setItems(await api.post('/api/inventario/interpretar', { texto }))
-    } catch (e) { toast.error(mensajeDe(e)) } finally { setCargando(false) }
-  }
-
-  const grabar = async () => {
-    if (!isRecording) { await start(); return }
-    setCargando(true)
-    try {
-      const blob = await stop()
-      if (!blob) throw new Error('No se capturó audio.')
-      const fd = new FormData()
-      fd.append('audio', blob, 'inventario.webm')
-      const res = await fetch(`${BASE_URL}/api/inventario/interpretar-audio`, {
-        method: 'POST', body: fd, headers: authHeaders(),
-      })
-      if (!res.ok) {
-        const b = await res.json().catch(() => ({}))
-        throw new Error(b?.detail ?? `Error (HTTP ${res.status})`)
-      }
-      setItems(await res.json())
+      setItems(await api.post('/api/inventario/interpretar', { texto: dicho }))
     } catch (e) { toast.error(mensajeDe(e)) } finally { setCargando(false) }
   }
 
   const cambiar = (i: number, campo: keyof ItemIA, valor: unknown) =>
     setItems(its => its && its.map((it, idx) => idx === i ? { ...it, [campo]: valor } : it))
+  // Elegir a qué producto se suma, o decir que es uno nuevo
+  const elegir = (i: number, id: number) => setItems(its => its && its.map((it, idx) => {
+    if (idx !== i) return it
+    const o = it.opciones?.find(x => x.id === id)
+    return o ? { ...it, elegido: true, producto_id: o.id, codigo: o.codigo, stock_actual: o.stock, accion: 'entrada' }
+      : { ...it, elegido: true, producto_id: null, codigo: null, stock_actual: null, accion: 'nuevo' }
+  }))
   const quitar = (i: number) => setItems(its => its && its.filter((_, idx) => idx !== i))
 
   const aplicar = async () => {
     if (!items) return
+    const sinElegir = items.find(it => it.opciones?.length && !it.elegido)
+    if (sinElegir) { toast.error(`Elige qué producto es "${sinElegir.nombre}".`); return }
     const faltaPrecio = items.find(it => it.accion === 'nuevo' && !(Number(it.precio) > 0))
     if (faltaPrecio) { toast.error(`"${faltaPrecio.nombre}" es nuevo y necesita precio.`); return }
     setAplicando(true)
@@ -91,6 +81,10 @@ export default function EntradaIAModal({ onCerrar, onAplicado }: { onCerrar: () 
       render: (_, it) => (
         <Flex vertical gap={2}>
           <Input value={it.nombre} onChange={e => cambiar(it.i, 'nombre', e.target.value)} aria-label="Producto" />
+          {!!it.opciones?.length && (
+            <Select size="small" status={it.elegido ? undefined : 'warning'} placeholder="¿Cuál es?" value={it.elegido ? it.producto_id ?? 0 : undefined} onChange={v => elegir(it.i, v)} aria-label="¿Cuál de estos?"
+              options={[...it.opciones.map(o => ({ value: o.id, label: o.nombre })), { value: 0, label: 'Es un producto nuevo' }]} />
+          )}
           {it.codigo && <Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }}>{it.codigo} · stock {it.stock_actual}</Text>}
         </Flex>
       ),
@@ -136,20 +130,16 @@ export default function EntradaIAModal({ onCerrar, onAplicado }: { onCerrar: () 
       ]}
     >
       <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-        Dicta o escribe qué productos llegaron (cantidad y precio). La IA arma la lista; tú la revisas y confirmas.
+        Dicta o escribe qué productos llegaron (cantidad y precio). El sistema arma la lista; tú la revisas y confirmas.
       </Paragraph>
-      <Input.TextArea rows={3} value={texto} onChange={e => setTexto(e.target.value)}
-        placeholder={`Ej: ${EJEMPLO_INV}`} aria-label="Qué llegó" />
-      <Flex gap={8} align="center" wrap style={{ margin: '12px 0' }}>
-        <Button danger={isRecording} icon={isRecording ? <PauseCircleOutlined /> : <AudioOutlined />}
-          disabled={cargando} className={isRecording ? 'grabando' : undefined} onClick={grabar}>
-          {isRecording ? `Detener (${seconds}s)` : 'Dictar'}
+      <CampoDictado valor={texto} onCambio={setTexto} onDictado={interpretar} filas={3} ocupado={cargando}
+        etiqueta="Qué llegó" placeholder={`Ej: ${EJEMPLO_INV}`}>
+        <Button type="primary" icon={<ThunderboltOutlined />} loading={cargando} onClick={() => interpretar()}>
+          {cargando ? 'Interpretando…' : 'Armar la lista'}
         </Button>
-        <Button type="primary" icon={<ThunderboltOutlined />} loading={cargando} disabled={isRecording} onClick={interpretarTexto}>
-          {cargando ? 'Interpretando…' : 'Interpretar'}
-        </Button>
-        {micError && <Text type="danger">{micError}</Text>}
-      </Flex>
+        {!texto && <Button type="link" style={{ padding: 0 }} onClick={() => { setTexto(EJEMPLO_INV); interpretar(EJEMPLO_INV) }}>Probar con el ejemplo</Button>}
+      </CampoDictado>
+      <div style={{ height: 12 }} />
 
       {items && (items.length === 0
         ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No se detectaron productos. Reformula el texto." />
@@ -157,7 +147,9 @@ export default function EntradaIAModal({ onCerrar, onAplicado }: { onCerrar: () 
           <>
             <Table<Fila> rowKey="i" size="small" pagination={false} columns={columnas}
               dataSource={items.map((it, i) => ({ ...it, i }))} scroll={{ x: 'max-content' }} />
-            <Alert type="info" showIcon style={{ marginTop: 12 }} title="Revisa los nombres, cantidades y precios antes de guardar. Los productos nuevos necesitan precio." />
+            <Alert type="info" showIcon style={{ marginTop: 12 }} title={items.some(it => it.opciones?.length)
+              ? 'En las filas marcadas, elige qué producto llegó. Los nuevos necesitan precio.'
+              : 'Revisa los nombres, cantidades y precios antes de guardar. Los productos nuevos necesitan precio.'} />
           </>
         ))}
     </Modal>

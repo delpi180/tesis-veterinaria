@@ -16,13 +16,15 @@ from models import Cita, Cliente, DocumentoPaciente, Paciente, HistoriaClinica, 
 from schemas import (
     CambiarResponsableIn,
     PacienteOut, PacienteUpdate,
-    HistoriaClinicaCreate, HistoriaClinicaOut,
+    AnularHistoria, HistoriaClinicaCreate, HistoriaClinicaOut,
     DocumentoOut,
     RegistroClinicoCreate, RegistroClinicoOut,
     RecetaCreate, RecetaUpdate, RecetaOut,
 )
 from core.deps import usuario_actual
 from services.tratamientos import sincronizar_desde_historia as sincronizar_tratamientos
+from services import recetas as recetas_auto
+from services.agenda import turno_encima
 from services.resumen_previo import armar_resumen_previo
 from services import seguridad_medicacion
 from core.tiempo import PERU_TZ, hoy_peru
@@ -62,16 +64,7 @@ def _generar_cita_proxima(db: Session, historia: HistoriaClinica) -> None:
     # agenda. El turno se crea sin doctor y recepción lo ubica.
     veterinario_id = historia.veterinario_id
     if veterinario_id:
-        ocupado = (
-            db.query(Cita.id)
-            .filter(
-                Cita.veterinario_id == veterinario_id,
-                Cita.fecha_hora == fecha,
-                Cita.estado != "cancelada",
-            )
-            .first()
-        )
-        if ocupado:
+        if turno_encima(db, veterinario_id, fecha):
             veterinario_id = None
 
     notas = f"Generado automáticamente desde la historia clínica #{historia.id}"
@@ -353,10 +346,20 @@ def cambiar_responsable(
 
 @router.delete("/{paciente_id}", status_code=status.HTTP_204_NO_CONTENT)
 def eliminar_paciente(paciente_id: int, db: Session = Depends(get_db)):
-    """Elimina la mascota junto con sus historias y citas (cascade en el modelo)."""
+    """Elimina una mascota sin expediente, junto con sus turnos."""
     paciente = db.get(Paciente, paciente_id)
     if not paciente:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
+    # Una mascota registrada por error se borra; una con expediente, no.
+    tiene = [nombre for nombre, modelo in (
+        ("consultas", HistoriaClinica), ("recetas", Receta), ("registros clínicos", RegistroClinico),
+        ("tratamientos", Tratamiento), ("documentos", DocumentoPaciente),
+    ) if db.query(modelo.id).execution_options(incluir_anuladas=True)
+         .filter(modelo.paciente_id == paciente_id).first()]
+    if tiene:
+        raise HTTPException(status_code=409, detail=(
+            f"No se puede eliminar a {paciente.nombre} porque tiene {', '.join(tiene)}. "
+            "Su expediente se conserva."))
     db.delete(paciente)
     db.commit()
 
@@ -423,6 +426,8 @@ def crear_historia(
         # Y los medicamentos indicados pasan a la lista de tratamientos en
         # curso: escritos en la historia son un texto, acá son seguibles.
         sincronizar_tratamientos(db, historia)
+        # La receta queda hecha con lo mismo: no hay que escribirla otra vez.
+        recetas_auto.sincronizar_desde_historia(db, historia, usuario)
         db.commit()
         db.refresh(historia)
         return historia
@@ -491,10 +496,12 @@ def actualizar_historia(
     payload: HistoriaClinicaCreate,
     request: Request,
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(usuario_actual),
 ):
     historia = db.get(HistoriaClinica, historia_id)
     if not historia or historia.paciente_id != paciente_id:
         raise HTTPException(status_code=404, detail="Historia clínica no encontrada")
+    receta_antes = recetas_auto.contenido(historia)
     cita_anterior = historia.proxima_cita
     datos = payload.model_dump(exclude_unset=True)
     # La fecha solo se cambia si se manda una nueva; un None es "no la toques".
@@ -514,29 +521,54 @@ def actualizar_historia(
     # Corregir la consulta corrige también sus tratamientos; lo que ya se
     # cerró o suspendió a mano no se reabre (ver services/tratamientos.py).
     sincronizar_tratamientos(db, historia)
+    recetas_auto.sincronizar_desde_historia(db, historia, usuario, antes=receta_antes)
     request.state.actividad_detalle = historia.paciente.nombre if historia.paciente else f"historia #{historia_id}"
     db.commit()
     db.refresh(historia)
     return historia
 
 
-@router.delete(
-    "/{paciente_id}/historias/{historia_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-def eliminar_historia(
+@router.get("/{paciente_id}/historias-anuladas", response_model=list[HistoriaClinicaOut])
+def listar_anuladas(paciente_id: int, db: Session = Depends(get_db)):
+    """Las consultas anuladas, con quién, cuándo y por qué. Se pueden leer, no cambiar."""
+    return (
+        db.query(HistoriaClinica)
+        .execution_options(incluir_anuladas=True)
+        .filter(HistoriaClinica.paciente_id == paciente_id, HistoriaClinica.anulada_en.isnot(None))
+        .order_by(HistoriaClinica.anulada_en.desc())
+        .all()
+    )
+
+
+@router.post("/{paciente_id}/historias/{historia_id}/anular", status_code=status.HTTP_204_NO_CONTENT)
+def anular_historia(
     paciente_id: int,
     historia_id: int,
+    payload: AnularHistoria,
     request: Request,
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_actual),
 ):
-    """Elimina una consulta del historial clínico del paciente."""
+    """Saca la consulta del historial sin borrarla. Solo un veterinario.
+
+    Sus documentos y la receta ya entregada se conservan. Los medicamentos que seguían en
+    curso se suspenden, para que nadie dé seguimiento a algo que no se indicó.
+    """
+    if getattr(request.state, "rol", None) != "veterinario":
+        raise HTTPException(status_code=403, detail="Solo un veterinario puede anular una consulta.")
     historia = db.get(HistoriaClinica, historia_id)
     if not historia or historia.paciente_id != paciente_id:
         raise HTTPException(status_code=404, detail="Historia clínica no encontrada")
-    request.state.actividad_detalle = historia.paciente.nombre if historia.paciente else f"historia #{historia_id}"
-    db.delete(historia)
+    ahora = datetime.now(timezone.utc)
+    historia.anulada_en = ahora
+    historia.anulada_por = usuario.nombre if usuario else None
+    historia.anulada_motivo = payload.motivo
+    for t in historia.tratamientos:
+        if t.estado == "en_curso":
+            t.estado, t.motivo_corte = "suspendido", "Consulta anulada"
+            t.cerrado_por, t.cerrado_en = (usuario.usuario if usuario else None), ahora
+    nombre = historia.paciente.nombre if historia.paciente else f"historia #{historia_id}"
+    request.state.actividad_detalle = f"{nombre} — {payload.motivo}"[:200]
     db.commit()
 
 
@@ -861,7 +893,7 @@ def crear_receta(
     ahora = datetime.now(timezone.utc)
     receta = Receta(
         paciente_id=paciente_id,
-        fecha=payload.fecha or ahora.date(),
+        fecha=payload.fecha or hoy_peru(),   # en UTC, de noche saldría con fecha de mañana
         diagnostico=diagnostico,
         indicaciones=(payload.indicaciones or "").strip() or None,
         items=items,

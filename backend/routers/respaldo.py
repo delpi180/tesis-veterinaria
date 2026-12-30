@@ -81,7 +81,8 @@ def _armar_zip(db: Session) -> bytes:
               p.cliente.dni if p.cliente else None) for p in pacientes],
         ))
 
-        historias = (db.query(HistoriaClinica)
+        # Un respaldo lleva todo, también lo anulado
+        historias = (db.query(HistoriaClinica).execution_options(incluir_anuladas=True)
                        .options(joinedload(HistoriaClinica.paciente)
                                 .joinedload(Paciente.cliente))
                        .order_by(HistoriaClinica.fecha.desc()).all())
@@ -91,7 +92,7 @@ def _armar_zip(db: Session) -> bytes:
              "Peso (kg)", "Frec. cardiaca", "Frec. respiratoria", "Mucosas",
              "Hidratación", "Diagnóstico presuntivo", "Diagnóstico definitivo",
              "Exámenes solicitados", "Tratamiento", "Vacunas", "Indicaciones",
-             "Pronóstico", "Próxima cita"],
+             "Pronóstico", "Próxima cita", "Anulada el", "Anulada por", "Motivo de anulación"],
             [(h.id, h.fecha,
               h.paciente.nombre if h.paciente else None,
               h.paciente.cliente.nombre if h.paciente and h.paciente.cliente else None,
@@ -100,7 +101,8 @@ def _armar_zip(db: Session) -> bytes:
               h.frecuencia_cardiaca, h.frecuencia_respiratoria, h.mucosas,
               h.hidratacion, h.diagnostico_presuntivo, h.diagnostico_definitivo,
               h.examenes_solicitados, h.tratamiento_items, h.vacunas_items,
-              h.indicaciones, h.pronostico, h.proxima_cita) for h in historias],
+              h.indicaciones, h.pronostico, h.proxima_cita,
+              h.anulada_en, h.anulada_por, h.anulada_motivo) for h in historias],
         ))
 
         recetas = (db.query(Receta)

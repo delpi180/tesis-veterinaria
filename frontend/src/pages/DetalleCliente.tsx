@@ -228,8 +228,8 @@ export default function DetalleCliente() {
   const eliminarMascota = async (p: Mascota) => {
     if (!await confirmar({
       titulo: `Eliminar a ${p.nombre}`,
-      mensaje: 'Se borrarán también todas sus historias clínicas y sus turnos agendados.',
-      detalle: 'No se puede deshacer. El historial médico de esta mascota se pierde para siempre.',
+      mensaje: 'Se borrará la mascota y sus turnos agendados.',
+      detalle: 'Solo se puede si se registró por error: una mascota con consultas, recetas o documentos no se elimina.',
       confirmarTexto: 'Eliminar mascota',
     })) return
     try {

@@ -35,8 +35,12 @@ def _clave_cliente(request: Request) -> str:
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     clave = _clave_cliente(request)
 
-    # Anti fuerza bruta: bloquea tras demasiados intentos fallidos
-    if not ratelimit.permitido(clave, settings.login_max_intentos, settings.login_ventana_seg):
+    # Anti fuerza bruta. Se cuenta por IP y también por cuenta: la IP llega en una
+    # cabecera que el atacante puede inventar, pero la cuenta que ataca no.
+    # El tope por cuenta es más alto para que nadie deje fuera a otro con pocos intentos.
+    cuenta = f"cuenta:{body.usuario.strip().lower()}"[:100]
+    if not (ratelimit.permitido(clave, settings.login_max_intentos, settings.login_ventana_seg)
+            and ratelimit.permitido(cuenta, settings.login_max_intentos * 2, settings.login_ventana_seg)):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
@@ -45,11 +49,13 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     u = db.query(Usuario).filter(Usuario.usuario == body.usuario).first()
     if not u or not u.activo or not verify_password(body.password, u.password_hash):
         ratelimit.registrar_fallo(clave)
+        ratelimit.registrar_fallo(cuenta)
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
 
     ratelimit.limpiar(clave)
+    ratelimit.limpiar(cuenta)
     return LoginResponse(
-        token=crear_token(u.usuario, u.rol),
+        token=crear_token(u.usuario, u.rol, u.password_hash),
         usuario=u.usuario,
         nombre=u.nombre,
         rol=u.rol,

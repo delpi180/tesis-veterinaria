@@ -38,23 +38,28 @@ def _firmar(data: str) -> str:
     return hmac.new(settings.auth_secret.encode(), data.encode(), hashlib.sha256).hexdigest()
 
 
-def crear_token(usuario: str, rol: str = "veterinario") -> str:
+def huella_de(password_hash: str) -> str:
+    """Marca corta de la contraseña vigente. Va en el token: al cambiarla, los anteriores dejan de valer."""
+    return _firmar(f"clave|{password_hash}")[:16]
+
+
+def crear_token(usuario: str, rol: str, password_hash: str) -> str:
     expira = int(time.time()) + settings.auth_token_horas * 3600
-    data = f"{usuario}|{rol}|{expira}"
+    data = f"{usuario}|{rol}|{expira}|{huella_de(password_hash)}"
     payload = base64.urlsafe_b64encode(data.encode()).decode()
     return f"{payload}.{_firmar(data)}"
 
 
 def verificar_token(token: str) -> dict | None:
-    """Devuelve {'usuario', 'rol'} si el token es válido y no expiró; None en caso contrario."""
+    """Devuelve {'usuario', 'rol', 'huella'} si el token es válido y no expiró; None en caso contrario."""
     try:
         payload, firma = token.rsplit(".", 1)
         data = base64.urlsafe_b64decode(payload.encode()).decode()
         if not hmac.compare_digest(_firmar(data), firma):
             return None
-        usuario, rol, expira = data.split("|")
+        usuario, rol, expira, huella = data.split("|")
         if int(expira) < time.time():
             return None
-        return {"usuario": usuario, "rol": rol}
+        return {"usuario": usuario, "rol": rol, "huella": huella}
     except Exception:
         return None

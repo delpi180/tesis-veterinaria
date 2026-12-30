@@ -179,7 +179,7 @@ export default function PanelRecepcion() {
                       style={{ padding: '12px 20px', borderTop: `1px solid ${BRAND.border}`, opacity: cancelada ? 0.55 : 1 }}>
                       <Flex gap={12} align="center" wrap>
                         <Text strong style={{ color: BRAND.primary, width: 64 }}>{fmtHora(c.fecha_hora)}</Text>
-                        <Button type="text" style={{ flex: 1, minWidth: 180, height: 'auto', padding: '2px 8px', textAlign: 'left' }}
+                        <Button type="text" style={{ flex: 1, minWidth: 180, height: 'auto', padding: '2px 8px', textAlign: 'left', justifyContent: 'flex-start' }}
                           onClick={() => c.cliente_id && navigate(`/clientes/${c.cliente_id}`)}>
                           <Flex vertical align="flex-start" style={{ minWidth: 0 }}>
                             <Text strong>{c.motivo || '(sin motivo)'}</Text>

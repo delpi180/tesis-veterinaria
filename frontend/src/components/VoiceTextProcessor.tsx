@@ -6,6 +6,9 @@ import {
 } from '@ant-design/icons'
 import { BRAND, ESTADO } from '@src/core/color'
 import { useAudioRecorder } from '../hooks/useAudioRecorder'
+import { hayDictadoEnVivo } from '../hooks/useDictado'
+import { MODULOS_TESIS } from '@src/core/tesis'
+import CampoDictado from './CampoDictado'
 import { api, authHeaders } from '../services/api'
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? ''
@@ -360,14 +363,19 @@ export default function VoiceTextProcessor({
                   Texto de la consulta (pegar o escribir)
                 </Typography.Text>
               </label>
-              <Input.TextArea
-                id="voz-texto-consulta"
-                value={textoManual}
-                onChange={(e) => setTextoManual(e.target.value)}
-                autoSize={{ minRows: 4, maxRows: 12 }}
-                placeholder={placeholderTexto}
-                style={{ marginTop: 4 }}
-              />
+              {MODULOS_TESIS ? (   // al medir, este modo es solo teclado
+                <Input.TextArea
+                  id="voz-texto-consulta"
+                  value={textoManual}
+                  onChange={(e) => setTextoManual(e.target.value)}
+                  autoSize={{ minRows: 4, maxRows: 12 }}
+                  placeholder={placeholderTexto}
+                  style={{ marginTop: 4 }}
+                />
+              ) : (
+                <CampoDictado id="voz-texto-consulta" valor={textoManual} onCambio={setTextoManual} filas={4}
+                  etiqueta="Texto de la consulta" placeholder={placeholderTexto} ocupado={aiState === 'processing'} />
+              )}
             </div>
             <Flex align="center" gap={12} wrap>
               <Button
@@ -403,6 +411,11 @@ export default function VoiceTextProcessor({
             title={`${aiError}. Puedes continuar completando el formulario en modo manual.`}
             description={audioBlob && !enEspera && (
               <Space wrap style={{ marginTop: 4 }}>
+                {!MODULOS_TESIS && hayDictadoEnVivo() && (
+                  <Button size={movil ? 'middle' : 'small'} icon={<AudioOutlined />} onClick={() => cambiarModo(true)}>
+                    Dictar con el navegador
+                  </Button>
+                )}
                 <Button type="primary" size={movil ? 'middle' : 'small'} icon={<ReloadOutlined />} onClick={reintentar}>
                   Reintentar transcripción
                 </Button>

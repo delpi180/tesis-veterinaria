@@ -98,7 +98,7 @@ def _que_impide_borrar(db: Session, cliente_id: int) -> list[str]:
     """Lo que el cliente tiene guardado y se perdería al borrarlo."""
     ids_pac = db.query(Paciente.id).filter(Paciente.cliente_id == cliente_id).subquery()
     cuentas = [
-        ("historias clínicas", db.query(HistoriaClinica.id).filter(HistoriaClinica.paciente_id.in_(ids_pac))),
+        ("historias clínicas", db.query(HistoriaClinica.id).execution_options(incluir_anuladas=True).filter(HistoriaClinica.paciente_id.in_(ids_pac))),
         ("recetas", db.query(Receta.id).filter(Receta.paciente_id.in_(ids_pac))),
         ("registros clínicos", db.query(RegistroClinico.id).filter(RegistroClinico.paciente_id.in_(ids_pac))),
         ("tratamientos", db.query(Tratamiento.id).filter(Tratamiento.paciente_id.in_(ids_pac))),

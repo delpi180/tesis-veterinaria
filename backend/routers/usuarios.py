@@ -7,6 +7,7 @@ from database import get_db
 from models import Usuario, Asistencia, Cita, HistoriaClinica, Paciente, Receta
 from schemas import UsuarioCreate, UsuarioUpdate, UsuarioOut, DoctorOut
 from core.security import hash_password
+from core import cuentas
 from core.deps import solo_admin, usuario_actual
 from core.tiempo import PERU_TZ
 
@@ -66,6 +67,7 @@ def actualizar_usuario(usuario_id: int, payload: UsuarioUpdate, request: Request
     for campo, valor in datos.items():
         setattr(u, campo, valor)
     db.commit()
+    cuentas.olvidar(u.usuario)      # contraseña nueva o cuenta desactivada: corta sus sesiones ya
     db.refresh(u)
     return u
 
@@ -122,6 +124,7 @@ def eliminar_usuario(usuario_id: int, request: Request, db: Session = Depends(ge
             )
 
     nombre = u.nombre
+    cuentas.olvidar(u.usuario)
     request.state.actividad_detalle = nombre
     try:
         # Conservar la autoría clínica ANTES de soltar la referencia

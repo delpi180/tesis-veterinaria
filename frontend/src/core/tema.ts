@@ -17,6 +17,8 @@ export const temaClinica: ThemeConfig = {
     colorPrimaryHover: BRAND.primaryHover,
     colorPrimaryActive: BRAND.primaryActive,
     colorInfo: BRAND.primary,
+    colorInfoBg: BRAND.panel,          // el derivado del verde salía gris oscuro
+    colorInfoBorder: BRAND.border,
     colorText: BRAND.text,
     colorTextSecondary: BRAND.textSecondary,
     colorBorder: BRAND.border,

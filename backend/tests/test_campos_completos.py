@@ -1,3 +1,4 @@
+from tests.conftest import borrar_mascota
 import uuid
 
 import pytest
@@ -195,15 +196,15 @@ def test_historia_clinica_campos_completos(client, admin, doctor):
         assert put_data["vacunas_items"] is None or len(put_data["vacunas_items"]) == 0
 
         # 6. Eliminar la historia clínica (DELETE)
-        res_del = client.delete(
-            f"/api/pacientes/{pac['id']}/historias/{h_data['id']}",
+        res_del = client.post(
+            f"/api/pacientes/{pac['id']}/historias/{h_data['id']}/anular", json={"motivo": "prueba QA"},
             headers=doctor
         )
         assert res_del.status_code == 204
 
     finally:
         # Limpieza de base de datos
-        client.delete(f"/api/pacientes/{pac['id']}", headers=admin)
+        borrar_mascota(pac['id'])
         db = SessionLocal()
         db.execute(text("DELETE FROM clientes WHERE id=:c"), {"c": cli["id"]})
         db.commit()

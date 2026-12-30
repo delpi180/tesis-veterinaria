@@ -53,7 +53,7 @@ async function request(path, options = {}) {
     let detail = body?.detail
     if (Array.isArray(detail)) {
       // Errores de validación de FastAPI → mensaje legible
-      detail = detail.map(e => e?.msg ?? '').filter(Boolean).join('; ')
+      detail = detail.map(e => (e?.msg ?? '').replace(/^Value error, /, '')).filter(Boolean).join('; ')
     }
     // Con este código se encuentra el fallo exacto en el registro del servidor
     if (body?.codigo) detail = `${detail} (código ${body.codigo})`

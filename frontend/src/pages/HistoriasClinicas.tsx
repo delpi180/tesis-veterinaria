@@ -19,6 +19,8 @@ import Disposicion from '../components/consulta/Disposicion'
 import type { FichaPaciente, FichaResponsable, TurnoPaciente } from '../components/consulta/ColumnaPaciente'
 import type { ProductoInventario } from '../components/consulta/TablaProductos'
 import AlertasMedicacion from '../components/AlertasMedicacion'
+import AnularConsultaModal from '../components/consulta/AnularConsultaModal'
+import ConsultasAnuladas from '../components/consulta/ConsultasAnuladas'
 import TarjetaConsulta from '../components/consulta/TarjetaConsulta'
 import EleccionModo from '../components/consulta/EleccionModo'
 import SelectorCaso from '../components/consulta/SelectorCaso'
@@ -31,7 +33,7 @@ import { descargarPDF, enviarReceta } from '../components/recetas/pdfReceta'
 import {
   DESTINO_VOLKI, agregarSinUbicar, FORM_VACIO,
   armarPayloadConsulta, claveBorrador, contarCamposLlenos,
-  describirCuando, esReciente, fechaPeru, formFromHistoria, formularioVacio, hoyISOPeru, textoDuracion,
+  describirCuando, esReciente, formFromHistoria, formularioVacio, hoyISOPeru, textoDuracion,
   leerBorrador, mezclarDatosIA, ordenarHistorias,
 } from '@src/utils/historiaClinica'
 import type {
@@ -57,6 +59,7 @@ interface AvisoBorrador { cuando: string; recuperado: boolean }
 
 export default function HistoriasClinicas() {
   const confirmar = useConfirmar()
+  const [porAnular, setPorAnular] = useState<Historia | null>(null)
   const toast = useToast()
   const { pacienteId: id } = useParams()
   const navigate = useNavigate()
@@ -372,23 +375,6 @@ export default function HistoriasClinicas() {
     }
   }, [historias, navState])
 
-  const handleDelete = async (h: Historia) => {
-    const fecha = fechaPeru((h.fecha || h.creado_en) as string)
-    if (!await confirmar({
-      titulo: 'Eliminar consulta',
-      mensaje: `Se borrará la consulta del ${fecha} del historial de este paciente.`,
-      detalle: 'No se puede deshacer. Es parte del registro clínico del animal.',
-      confirmarTexto: 'Eliminar consulta',
-    })) return
-    try {
-      await api.del(`/api/pacientes/${id}/historias/${h.id}`)
-      setHistorias(p => p.filter(x => x.id !== h.id))
-      if (editandoId === h.id) resetForm()   // si estábamos editándola, limpia el formulario
-    } catch (e) {
-      setErrForm(mensajeDe(e, 'No se pudo eliminar la consulta.'))
-    }
-  }
-
   // ── Volcar datos de IA al formulario
   const applyIA = (datos: DatosIA, inferencias: Record<string, string>, alertasRango: Record<string, unknown> = {}) => {
     // Lo que Volki no tiene no se pierde: va, con su etiqueta,
@@ -443,6 +429,7 @@ export default function HistoriasClinicas() {
       if (transcripcionIA) payload.transcripcion = transcripcionIA
       if (datosIA) payload.datos_ia = { ...datosIA, inferencias: inferenciasBrut }
 
+      let consultaId = editandoId
       if (editandoId) {
         const r = await api.put(`/api/pacientes/${id}/historias/${editandoId}`, payload)
         setHistorias(p => ordenarHistorias(p.map(h => h.id === editandoId ? r : h)))
@@ -450,6 +437,7 @@ export default function HistoriasClinicas() {
         const inicioGuardado = performance.now()
         const r = await api.post(`/api/pacientes/${id}/historias/`, payload)
         setHistorias(p => ordenarHistorias([r, ...p]))
+        consultaId = r.id
         // Cuánto tardó el sistema en guardar: solo se sabe cuando la respuesta ya volvió,
         // así que se manda aparte. Si falla no importa: la consulta ya quedó guardada.
         if (MODULOS_TESIS && modo && r?.id) {
@@ -469,8 +457,10 @@ export default function HistoriasClinicas() {
       localStorage.removeItem(claveBorrador(id, editandoId))
       const segundos = !editandoId && typeof payload.segundos_registro === 'number' ? payload.segundos_registro : null
       const fueEdicion = !!editandoId
+      // La receta sale de la consulta, pero solo la emite un veterinario
+      const receta = !hayRp ? null : llenaRecepcion ? 'pendiente' : 'emitida'
       resetForm()
-      irAlHistorial({ guardada: fueEdicion ? 'actualizada' : 'nueva', segundos })
+      irAlHistorial({ guardada: fueEdicion ? 'actualizada' : 'nueva', segundos, consultaId, receta })
     } catch (e) {
       setErrForm(mensajeDe(e, 'Error al guardar.'))
     } finally {
@@ -746,10 +736,21 @@ export default function HistoriasClinicas() {
           <Typography.Title level={5} style={{ margin: 0 }}>Historial ({historias.length})</Typography.Title>
           {historias.length === 0
             ? <Typography.Text type="secondary" italic>Sin consultas registradas.</Typography.Text>
-            : historias.map(h => <TarjetaConsulta key={h.id} h={h} onEdit={handleEdit} onDelete={handleDelete} />)}
+            : historias.map(h => <TarjetaConsulta key={h.id} h={h} onEdit={handleEdit} onAnular={esVeterinario() ? setPorAnular : undefined} />)}
+          {id && <ConsultasAnuladas pacienteId={id} refresco={historias.length} />}
         </Flex>
 
       </Flex>
+      {porAnular && id && (
+        <AnularConsultaModal
+          historia={porAnular} pacienteId={id} onCerrar={() => setPorAnular(null)}
+          onAnulada={h => {
+            setHistorias(p => p.filter(x => x.id !== h.id))
+            if (editandoId === h.id) resetForm()   // si estábamos editándola, limpia el formulario
+            setPorAnular(null)
+          }}
+        />
+      )}
     </Disposicion>
   )
 }

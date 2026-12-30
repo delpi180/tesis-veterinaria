@@ -1,7 +1,8 @@
 from datetime import datetime, timezone, timedelta
+from sqlalchemy import event
 from sqlalchemy import Column, Boolean, Date, Float, Integer, LargeBinary, Numeric, String, Table, Text, DateTime, ForeignKey, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Session, relationship, with_loader_criteria
 from database import Base
 from core.tiempo import PERU_TZ, hoy_peru
 
@@ -310,6 +311,9 @@ class Receta(Base):
     actualizado_por = Column(String(50))
     actualizado_en  = Column(DateTime(timezone=True))
 
+    # Consulta de la que salió. Vacío en las recetas hechas aparte.
+    historia_id = Column(Integer, ForeignKey("historias_clinicas.id", ondelete="SET NULL"), unique=True, index=True)
+
     paciente    = relationship("Paciente", back_populates="recetas")
     veterinario = relationship("Usuario")
 
@@ -392,6 +396,11 @@ class HistoriaClinica(Base):
     # Ver Receta.firmado_por: sobrevive al borrado de la cuenta.
     firmado_por    = Column(String(120))
 
+    # Una consulta no se borra: se anula, y queda quién, cuándo y por qué.
+    anulada_en     = Column(DateTime(timezone=True))
+    anulada_por    = Column(String(120))
+    anulada_motivo = Column(String(300))
+
     paciente    = relationship("Paciente", back_populates="historias")
     veterinario = relationship("Usuario")
     documentos  = relationship("DocumentoPaciente", back_populates="historia", cascade="all, delete-orphan")
@@ -400,6 +409,19 @@ class HistoriaClinica(Base):
     @property
     def veterinario_nombre(self):
         return self.veterinario.nombre if self.veterinario else self.firmado_por
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _ocultar_anuladas(estado):
+    """Las consultas anuladas no salen en ninguna lectura (historial, reportes, carnet, búsqueda…).
+
+    Está aquí y no en cada consulta para que nadie pueda olvidarse del filtro. Quien de
+    verdad las necesite lo dice: `.execution_options(incluir_anuladas=True)`.
+    """
+    if (estado.is_select and not estado.is_column_load and not estado.is_relationship_load
+            and not estado.execution_options.get("incluir_anuladas")):
+        estado.statement = estado.statement.options(with_loader_criteria(
+            HistoriaClinica, HistoriaClinica.anulada_en.is_(None), include_aliases=True))
 
 
 class Cita(Base):

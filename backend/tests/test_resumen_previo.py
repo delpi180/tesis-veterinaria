@@ -11,7 +11,7 @@ from database import SessionLocal
 
 def _limpiar(cli, pac):
     db = SessionLocal()
-    for tabla in ("tratamientos", "registros_clinicos", "historias_clinicas", "citas"):
+    for tabla in ("recetas", "tratamientos", "registros_clinicos", "historias_clinicas", "citas"):
         db.execute(text(f"DELETE FROM {tabla} WHERE paciente_id = :p"), {"p": pac["id"]})
     db.execute(text("DELETE FROM pacientes WHERE id = :p"), {"p": pac["id"]})
     db.execute(text("DELETE FROM clientes WHERE id = :c"), {"c": cli["id"]})

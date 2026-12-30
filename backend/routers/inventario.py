@@ -1,8 +1,10 @@
+import logging
 import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
 
+from core.config import settings
 from database import get_db
 from models import MovimientoInventario, Producto
 from schemas import (
@@ -10,10 +12,12 @@ from schemas import (
     InventarioAplicarReq, ProductoOut,
 )
 from services.inventario_extractor import interpretar_inventario
+from services.dictado_productos import buscar, interpretar_entrada
 from services.transcription import transcribe_audio
 from routers.productos import _generar_codigo
 
 router = APIRouter(prefix="/api/inventario", tags=["Inventario IA"])
+logger = logging.getLogger("vetlospinos")
 
 
 # ── Matching difuso de nombres contra productos existentes ───────────────────
@@ -23,50 +27,31 @@ def _norm(s: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
 
 
-def _stem(w: str) -> str:
-    """Normaliza singular/plural en español de forma simple (vendas -> venda)."""
-    if len(w) > 4 and w.endswith("es"):
-        return w[:-2]
-    if len(w) > 3 and w.endswith("s"):
-        return w[:-1]
-    return w
-
-
-def _stem_phrase(s: str) -> str:
-    return " ".join(_stem(w) for w in s.split())
-
-
 def _match_producto(nombre: str, productos: list[Producto]) -> Producto | None:
-    objetivo = _norm(nombre)
-    if not objetivo:
-        return None
-    objetivo_stem = _stem_phrase(objetivo)
-    palabras = {_stem(w) for w in objetivo.split() if len(w) > 2}
+    hallados = buscar(nombre, productos)
+    return hallados[0] if hallados else None
 
-    mejor, mejor_score = None, 0.0
-    for p in productos:
-        pn = _norm(p.nombre)
-        pn_stem = _stem_phrase(pn)
-        if (
-            objetivo == pn or objetivo in pn or pn in objetivo
-            or objetivo_stem == pn_stem or objetivo_stem in pn_stem or pn_stem in objetivo_stem
-        ):
-            return p   # match directo (incluye singular/plural)
-        tokens = {_stem(w) for w in pn.split() if len(w) > 2}
-        if not palabras or not tokens:
-            continue
-        score = len(palabras & tokens) / len(palabras | tokens)
-        if score > mejor_score:
-            mejor, mejor_score = p, score
-    return mejor if mejor_score >= 0.5 else None
+
+def _interpretar(texto: str) -> list[dict]:
+    """Con IA si está disponible; si no, con las reglas propias."""
+    try:
+        return interpretar_inventario(texto)
+    except Exception as e:
+        if not settings.ia_respaldo:
+            raise HTTPException(status_code=502, detail="La IA no respondió. Intenta de nuevo o agrega el producto a mano.")
+        logger.warning("La IA no respondió; el inventario se interpreta con reglas: %s", e)
+        return interpretar_entrada(texto)
 
 
 def _armar_preview(items: list[dict], db: Session) -> list[dict]:
     productos = db.query(Producto).all()
     preview = []
     for it in items:
-        match = _match_producto(it["nombre"], productos)
-        if match:
+        hallados = buscar(it["nombre"], productos)
+        # «Correa de cuero» se parece a «Correa retráctil», pero quizá sea otra: se pregunta
+        dudoso = len(hallados) > 1 or (hallados and not buscar(it["nombre"], productos, minimo=0.7))
+        if hallados:
+            match = hallados[0]
             preview.append({
                 **it,
                 "producto_id":  match.id,
@@ -74,6 +59,9 @@ def _armar_preview(items: list[dict], db: Session) -> list[dict]:
                 "categoria":    it["categoria"] or match.categoria,
                 "accion":       "entrada",
                 "stock_actual": match.stock,
+                # Reponer el tamaño equivocado descuadra dos productos: si hay duda, elige la persona.
+                "opciones": [{"id": p.id, "nombre": p.nombre, "codigo": p.codigo, "stock": p.stock}
+                             for p in hallados] if dudoso else [],
             })
         else:
             preview.append({
@@ -90,11 +78,7 @@ def _armar_preview(items: list[dict], db: Session) -> list[dict]:
 def interpretar(body: InventarioInterpretarReq, db: Session = Depends(get_db)):
     if not body.texto.strip():
         raise HTTPException(status_code=400, detail="El texto no puede estar vacío.")
-    try:
-        items = interpretar_inventario(body.texto)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    return _armar_preview(items, db)
+    return _armar_preview(_interpretar(body.texto), db)
 
 
 @router.post("/interpretar-audio", response_model=list[InvItemPreview])
@@ -110,7 +94,7 @@ async def interpretar_audio(audio: UploadFile = File(...), db: Session = Depends
     try:
         import asyncio
         texto = await asyncio.to_thread(transcribe_audio, data, filename=audio.filename or "inv.webm")
-        items = await asyncio.to_thread(interpretar_inventario, texto)
+        items = await asyncio.to_thread(_interpretar, texto)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     return _armar_preview(items, db)
